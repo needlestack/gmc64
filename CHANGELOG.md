@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- File names keep a leading space (" Y O U/PRG"). It used to be trimmed off,
+  renaming the file on its next save.
+
 ## 1.1.0 — 2026-10-10
 
 ### Added

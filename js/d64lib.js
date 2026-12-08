@@ -657,8 +657,10 @@ class D64 {
     /**
      * Convert PETSCII filename bytes to JavaScript string.
      * 1541 filenames use a subset of PETSCII where uppercase A-Z (0x41-0x5A)
-     * and digits (0x30-0x39) match ASCII. Padding byte 0xA0 (shifted space)
-     * is converted to regular space and trimmed.
+     * and digits (0x30-0x39) match ASCII. The name ends at the first padding
+     * byte 0xA0 (shifted space), as it does for the 1541 DOS; every byte before
+     * it is part of the name, real spaces (0x20) included. Fabian Del Priore's
+     * disk 6B has " Y O U/PRG" — trimming would rename it on the next save.
      *
      * Note: This handles disk filenames only. For GM's screen code character
      * set (used in program text), see c64lib.js decodeChar/decodeString.
@@ -667,7 +669,8 @@ class D64 {
      * @returns {string} Decoded filename
      */
     static petsciiToString(rawName) {
-        return String.fromCharCode(...rawName).replace(/\xA0/g, ' ').trim();
+        const end = rawName.indexOf(0xA0);
+        return String.fromCharCode(...(end === -1 ? rawName : rawName.subarray(0, end)));
     }
 
     /**

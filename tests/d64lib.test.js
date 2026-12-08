@@ -182,3 +182,58 @@ describe('d64lib - write operations', () => {
         expect(Buffer.from(disk.readFile('TEMP2 /PRG'))).toEqual(Buffer.from(testData2));
     });
 });
+
+describe('d64lib - filenames keep their real spaces', () => {
+    // A 1541 name ends at the first $A0 pad byte; every byte before it counts,
+    // real spaces included. Trimming used to turn " Y O U/PRG" (Fabian Del
+    // Priore's disk 6B) into "Y O U/PRG", which renamed it on the next save.
+    const base = new Uint8Array(readFileSync(TEST_DISK));
+    const data = new Uint8Array([1, 2, 3, 4]);
+
+    function rawNameOf(disk, name) {
+        // Directory entries are 32 bytes on track 18 from sector 1; name at +5..+20.
+        let t = 18, s = 1;
+        while (t) {
+            const o = disk.getTrackSectorOffset(t, s);
+            for (let i = 0; i < 8; i++) {
+                const e = o + i * 32;
+                if (disk.data[e + 2] && D64.petsciiToString(disk.data.subarray(e + 5, e + 21)) === name) {
+                    return disk.data.slice(e + 5, e + 21);
+                }
+            }
+            [t, s] = [disk.data[o], disk.data[o + 1]];
+        }
+        return null;
+    }
+
+    test('a leading space survives decoding', () => {
+        const raw = new Uint8Array(16).fill(0xA0);
+        raw.set([0x20, 0x59, 0x20, 0x4F], 0);   // " Y O"
+        expect(D64.petsciiToString(raw)).toBe(' Y O');
+    });
+
+    test('a name ends at the first $A0, padding excluded', () => {
+        const raw = new Uint8Array(16).fill(0xA0);
+        raw.set([0x41, 0x42], 0);
+        expect(D64.petsciiToString(raw)).toBe('AB');
+        expect(D64.petsciiToString(new Uint8Array(16).fill(0xA0))).toBe('');
+    });
+
+    test('write, list, read and re-save keep the leading space byte-for-byte', () => {
+        const disk = new D64(new Uint8Array(base));
+        disk.writeFile(' Y O U/PRG', data);
+        expect(disk.getDirectory().map(e => e.fileName)).toContain(' Y O U/PRG');
+        const before = rawNameOf(disk, ' Y O U/PRG');
+        expect(before[0]).toBe(0x20);
+
+        // Lookups stay lenient: with or without the leading space.
+        expect(Array.from(disk.readFile(' Y O U/PRG'))).toEqual([1, 2, 3, 4]);
+        expect(Array.from(disk.readFile('Y O U/PRG'))).toEqual([1, 2, 3, 4]);
+
+        // Re-save under the name the directory reports: the bytes must not change.
+        const listed = disk.getDirectory().find(e => e.fileName.trim() === 'Y O U/PRG').fileName;
+        disk.deleteFile(listed);
+        disk.writeFile(listed, data);
+        expect(Array.from(rawNameOf(disk, ' Y O U/PRG'))).toEqual(Array.from(before));
+    });
+});

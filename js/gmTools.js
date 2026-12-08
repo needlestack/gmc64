@@ -1426,9 +1426,12 @@ const GMTools = {
      * padding so it can be passed straight to readFile), or null.
      */
     findFileCaseInsensitive(disk, fileName) {
-        const target = fileName.toUpperCase();
+        // Ignore surrounding spaces on both sides, like D64's own lookups: names can
+        // legitimately start with a space (" Y O U/PRG"), and URLs and hand-typed names
+        // usually drop it.
+        const target = fileName.trim().toUpperCase();
         for (const entry of disk.getDirectory()) {
-            if (entry.fileName.toUpperCase() === target) {
+            if (entry.fileName.trim().toUpperCase() === target) {
                 return entry.fileName;
             }
         }
