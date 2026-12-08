@@ -165,6 +165,30 @@ class GMDisk {
         localStorage.setItem(this.POOL_DATA_PREFIX + id, btoa(binary));
     }
 
+    /**
+     * Thrown by addToPool when localStorage has no room for another disk (browsers
+     * allow ~5MB per site; a disk is ~233KB once base64-encoded, so ~20 disks).
+     * Nothing has been written. Callers open the disk with openInMemory() and say so.
+     */
+    static PoolFullError = class PoolFullError extends Error {
+        constructor(diskName) {
+            super(`no room in saved disks for ${diskName}`);
+            this.name = 'PoolFullError';
+        }
+    };
+
+    // QuotaExceededError is the standard name; older Firefox used
+    // NS_ERROR_DOM_QUOTA_REACHED (code 1014), old WebKit only code 22.
+    static _isQuotaError(e) {
+        return e && (e.name === 'QuotaExceededError' || e.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+                     e.code === 22 || e.code === 1014);
+    }
+
+    /** The user-facing line for a disk that's open but couldn't be saved. */
+    static poolFullMessage(diskName) {
+        return `Saved disks are full: ${diskName} is open but won't be kept. Eject a disk to make room.`;
+    }
+
     static _newId() {
         return 'd_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
     }
@@ -223,6 +247,7 @@ class GMDisk {
     /**
      * Add a disk to the pool, deduplicating by SHA-256 of the bytes. Returns the
      * id of the matching existing entry if one is found, otherwise the new id.
+     * Throws GMDisk.PoolFullError, with the pool unchanged, when storage is full.
      */
     static async addToPool(bytes, name) {
         // Store and hash sector data only, so an image with an error-info tail and the
@@ -238,8 +263,16 @@ class GMDisk {
         const id = this._newId();
         const tempDisk = new D64(bytes);
         index.push({ id, name, diskName: tempDisk.getDiskName(), hash });
-        this._putDiskBytes(id, bytes);
-        this._savePoolIndex(index);
+        try {
+            this._putDiskBytes(id, bytes);
+            this._savePoolIndex(index);
+        } catch (e) {
+            // Either write can hit the quota. Remove the bytes if they landed, so a
+            // failed add leaves no orphaned data taking up the space it ran out of.
+            localStorage.removeItem(this.POOL_DATA_PREFIX + id);
+            if (GMDisk._isQuotaError(e)) throw new GMDisk.PoolFullError(name);
+            throw e;
+        }
         return id;
     }
 
@@ -427,6 +460,20 @@ class GMDisk {
             console.warn('GMDisk: Failed to instantiate D64:', e.message);
             return false;
         }
+    }
+
+    /**
+     * Make `bytes` the current disk without adding it to the pool: no localStorage write.
+     * play.html uses this (playing shouldn't store anything), and editors fall back to it
+     * when the pool is full. With no pool entry, save() keeps edits in memory only, and the
+     * stored selection is left alone, so the next page load returns to the last saved disk.
+     * @returns {boolean} true
+     */
+    openInMemory(bytes, name) {
+        this.disk = new D64(D64.normalizeImage(bytes) || bytes);
+        this.diskFileName = name;
+        this.currentDiskId = null;
+        return true;
     }
 
     /**
@@ -701,7 +748,17 @@ class GMDisk {
             GMDisk.removeFromPool(nameMatch.id);
         }
 
-        const id = await GMDisk.addToPool(bytes, fileName);
+        let id;
+        try {
+            id = await GMDisk.addToPool(bytes, fileName);
+        } catch (e) {
+            if (!(e instanceof GMDisk.PoolFullError)) throw e;
+            // Open it anyway and say why it won't stay, instead of failing silently.
+            this.openInMemory(bytes, fileName);
+            this._updatePopupDirectory();
+            this.showInfoMessage(GMDisk.poolFullMessage(fileName));
+            return true;
+        }
         this.selectDisk(id);
         this._updatePopupDirectory();
         return true;

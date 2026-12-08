@@ -661,6 +661,31 @@ name used when mounting — kept lowercase to match the on-disk filename
 and the project's branding. Change in one place if you ever want to
 restyle.
 
+### Saved disks: what is stored, and a full pool
+
+The pool lives in localStorage: ~5MB per site, ~233KB per disk once
+base64-encoded, so ~20 disks. Two rules keep that from biting:
+
+- **Playing stores nothing.** `play.html` passes `persist: false` to both
+  `GMTools.loadDiskFromUrl` and `GMDiskPicker.mount`, which open the disk with
+  `gmDisk.openInMemory(bytes, name)` (no pool id, no localStorage write). Opening
+  a game in an editor is what saves its disk. Before this, every played disk was
+  saved and after ~20 games each new one failed with "invalid disk".
+- **A full pool fails loudly.** `GMDisk.addToPool` throws `GMDisk.PoolFullError`
+  and leaves no partial write. Every caller (URL load, disk-popup import, drop)
+  then opens the disk in memory and shows `GMDisk.poolFullMessage(name)`. With
+  no pool id, `save()` keeps edits in memory only until the page closes.
+
+Covered by `tests/disk-storage.test.js`, which fills localStorage in a fresh
+browser context.
+
+**Known gap: program editor autosave.** `program-editor.html` writes
+`gm_savedProgram` and `gm_editedProgram` to localStorage with a bare
+`setItem` (search for them). With storage full those writes throw and nothing
+tells the user their work wasn't autosaved. Not yet handled: catch the quota
+error there (`GMDisk._isQuotaError`) and show it the way a full pool is shown,
+and add a case to `tests/disk-storage.test.js`.
+
 ### Shared disk picker (`GMDiskPicker`)
 
 `js/gmDiskPicker.js` is mounted on every editor and provides:
@@ -770,6 +795,7 @@ Editor UI tests (puppeteer):
 |------|---------|
 | `editor-edit.test.js` | Editor: arg editing, copy/paste, find, multi-quad swap, save round-trip |
 | `disk-popup.test.js` | Shared disk popup: save row, overwrite, prefill, directory listing, pool migration |
+| `disk-storage.test.js` | Saved-disk storage: play.html stores nothing; a full pool opens the disk in memory and says so |
 | `scene-preview.test.js` | Scene-maker: file menu + preview mode |
 | `sprite-preview.test.js` | Sprite-maker: file menu + preview mode |
 | `sprite-draw.test.js` | Sprite-maker: pixel drawing, tools, color slot selection |

@@ -170,6 +170,7 @@ globalThis.GMDiskPicker = (function () {
 
     function mount(hostEl, options) {
         const { extension, onPickFile, windowDropEnabled, disk } = options;
+        const persist = options.persist !== false;   // see handleFile
         // Optional: when a drop yields 2+ matches, call this instead of
         // showing the module's own overlay picker. Editors use it to
         // hand off to their existing file-popup UI (which already has
@@ -268,25 +269,36 @@ globalThis.GMDiskPicker = (function () {
         // editors see it too. addToPool dedupes by SHA-256 so re-dropping
         // the same disk is a no-op that just re-selects the existing
         // pool entry.
+        //
+        // persist:false (play.html) opens the dropped disk in memory only:
+        // playing shouldn't fill the visitor's saved disks.
         async function handleFile(file) {
             errBox.style.display = 'none';
             try {
                 const bytes = new Uint8Array(await file.arrayBuffer());
                 const parsed = new D64(bytes);
+                let poolFull = false;
                 if (disk) {
-                    try {
-                        const id = await GMDisk.addToPool(bytes, file.name);
-                        disk.selectDisk(id);
-                    } catch (e) {
-                        // Pool insert can fail (quota, private mode). Fall
-                        // through with the in-memory disk — the current
-                        // pick still works, just doesn't persist.
-                        console.warn('GMDiskPicker: pool insert failed:', e.message);
+                    if (!persist) {
+                        disk.openInMemory(bytes, file.name);
+                    } else {
+                        try {
+                            const id = await GMDisk.addToPool(bytes, file.name);
+                            disk.selectDisk(id);
+                        } catch (e) {
+                            // Pool insert can fail (quota, private mode). Open the
+                            // dropped disk in memory: without this the host's disk
+                            // still pointed at the PREVIOUS disk, so the popup
+                            // showed the wrong files.
+                            console.warn('GMDiskPicker: pool insert failed:', e.message);
+                            disk.openInMemory(bytes, file.name);
+                            poolFull = e instanceof GMDisk.PoolFullError;
+                        }
                     }
                 }
-                // The host's `disk` object now points at the pool entry
-                // (via selectDisk); fall back to the in-memory `parsed`
-                // when no host disk was provided.
+                // The host's `disk` object now points at the dropped disk
+                // (pool entry or in memory); fall back to the in-memory
+                // `parsed` when no host disk was provided.
                 const activeD64 = disk?.disk || parsed;
                 // gmParser needs loadFileByName to resolve multi-part
                 // sprite references etc. Point it at this disk.
@@ -304,6 +316,8 @@ globalThis.GMDiskPicker = (function () {
                 if (customPicker) {
                     hide();
                     customPicker();
+                    // After the popup opens: its info bar is where the message shows.
+                    if (poolFull) disk.showInfoMessage(GMDisk.poolFullMessage(file.name));
                     return;
                 }
 

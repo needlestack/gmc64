@@ -1294,9 +1294,15 @@ const GMTools = {
      * Calls showMessage with a brief user-facing string for any error
      * along the way (CORS, 404, wrong file size, parse failure).
      *
+     * persist=false opens the disk in memory only and writes nothing to
+     * localStorage: play.html passes it, because playing a game shouldn't
+     * fill the visitor's saved disks (~20 fit). If the pool is full when
+     * persisting, the disk still opens in memory and showMessage says why
+     * it won't be kept.
+     *
      * @returns {Promise<boolean>} true if the disk was loaded + selected
      */
-    async loadDiskFromUrl({ diskUrl, disk, showMessage }) {
+    async loadDiskFromUrl({ diskUrl, disk, showMessage, persist = true }) {
         // Editors without a visible message area still get a console
         // fallback — silent failure makes URL bugs invisible to debug.
         const msg = (text) => { if (showMessage) showMessage(text); else console.warn(text); };
@@ -1351,7 +1357,15 @@ const GMTools = {
                 msg(`not a valid disk image (${raw.length} bytes)`);
                 return false;
             }
-            const id = await GMDisk.addToPool(bytes, displayName);
+            if (!persist) return disk.openInMemory(bytes, displayName);
+            let id;
+            try {
+                id = await GMDisk.addToPool(bytes, displayName);
+            } catch (e) {
+                if (!(e instanceof GMDisk.PoolFullError)) throw e;
+                msg(GMDisk.poolFullMessage(displayName));
+                return disk.openInMemory(bytes, displayName);
+            }
             if (!disk.selectDisk(id)) {
                 msg(`couldn't open disk`);
                 return false;

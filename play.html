@@ -665,9 +665,11 @@ async function init() {
     // can drag a fresh .d64 to swap games.
     picker = GMDiskPicker.mount(document.getElementById('gameBorder'), {
         extension: '/PRG',
-        // Promote dropped disks into the shared localStorage pool + make
-        // them the current disk. Other editors see the same pool.
+        // Dropped disks open in memory only: playing shouldn't fill the
+        // visitor's saved disks (localStorage holds ~20). Opening a game
+        // in an editor is what saves a disk.
         disk,
+        persist: false,
         windowDropEnabled: true,
         onPickFile: (name, bytes, d64 /*, diskLabel */) => {
             // gmParser needs loadFileByName to resolve multi-part sprite
@@ -806,8 +808,9 @@ async function loadGame() {
         return;
     }
 
+    // persist:false: play from memory, store nothing (see the picker above).
     const ok = await GMTools.loadDiskFromUrl({
-        diskUrl: params.get('disk'), disk
+        diskUrl: params.get('disk'), disk, persist: false
     });
     if (!ok) {
         showPlayButtonError('invalid disk');

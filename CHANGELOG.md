@@ -7,6 +7,12 @@
   renaming the file on its next save.
 - Disk images with a per-sector error block (175,531 or 197,376 bytes), common
   in old transfers, now load; the error block is dropped.
+- When saved disks are full, a new disk still opens, with a message that it
+  won't be kept. It used to fail silently, or show the previous disk's files.
+
+### Changed
+- Playing a game no longer saves its disk: play.html plays from memory, so
+  browsing many games can't fill your saved disks.
 
 ## 1.1.0 — 2026-10-10
 
