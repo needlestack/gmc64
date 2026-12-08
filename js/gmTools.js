@@ -1343,9 +1343,12 @@ const GMTools = {
                 }
             }
 
-            // Standard D64 sizes: 35-track (174,848) or 40-track (196,608).
-            if (bytes.length !== 174848 && bytes.length !== 196608) {
-                msg(`not a valid disk image (${bytes.length} bytes)`);
+            // Standard D64 sizes, with or without a trailing error-info block
+            // (see D64.normalizeImage). Old transfers often carry one.
+            const raw = bytes;
+            bytes = D64.normalizeImage(raw);
+            if (!bytes) {
+                msg(`not a valid disk image (${raw.length} bytes)`);
                 return false;
             }
             const id = await GMDisk.addToPool(bytes, displayName);

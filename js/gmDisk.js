@@ -225,6 +225,9 @@ class GMDisk {
      * id of the matching existing entry if one is found, otherwise the new id.
      */
     static async addToPool(bytes, name) {
+        // Store and hash sector data only, so an image with an error-info tail and the
+        // same image without one are one pool entry (see D64.normalizeImage).
+        bytes = D64.normalizeImage(bytes) || bytes;
         await this._ensureHashes();
         const hash = await this._hashBytes(bytes);
 
@@ -677,6 +680,9 @@ class GMDisk {
      * - different hash, different filename → add as new
      */
     async _insertBytes(bytes, fileName) {
+        // Normalise before hashing, or the dedupe below compares error-tailed bytes
+        // against pool entries that addToPool stored without the tail.
+        bytes = D64.normalizeImage(bytes) || bytes;
         await GMDisk._ensureHashes();
         const hash = await GMDisk._hashBytes(bytes);
         const pool = GMDisk.getPool();

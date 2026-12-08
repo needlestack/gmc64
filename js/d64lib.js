@@ -44,6 +44,31 @@ class D64 {
     // Standard D64 size (35 tracks)
     static DISK_SIZE = 174848;
 
+    // The four standard .d64 layouts: 35 or 40 tracks, each optionally followed by one
+    // error-info byte per sector (683 / 768 bytes) that transfer tools append to record
+    // the 1541 read result for every sector (1 = OK; 2, 5, 9, 11… = read errors).
+    // Maps file size -> size of the sector data alone.
+    static IMAGE_SIZES = new Map([
+        [174848, 174848],   // 35 tracks
+        [175531, 174848],   // 35 tracks + 683 error bytes
+        [196608, 196608],   // 40 tracks
+        [197376, 196608],   // 40 tracks + 768 error bytes
+    ]);
+
+    /**
+     * Return the sector data of a .d64 image, or null if the size isn't a standard layout.
+     * Error-info bytes are dropped: they describe the read of the original floppy, and
+     * once a disk is in gmc64 (and possibly edited) they would no longer be true of it.
+     * Idempotent, so every entry point can call it.
+     * @param {Uint8Array} bytes
+     * @returns {Uint8Array|null}
+     */
+    static normalizeImage(bytes) {
+        const dataSize = D64.IMAGE_SIZES.get(bytes.length);
+        if (dataSize === undefined) return null;
+        return dataSize === bytes.length ? bytes : bytes.slice(0, dataSize);
+    }
+
     /**
      * Create a D64 instance from disk data
      * @param {Uint8Array|ArrayBuffer} data - Raw D64 disk image data

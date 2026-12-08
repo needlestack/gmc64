@@ -5,6 +5,8 @@
 ### Fixed
 - File names keep a leading space (" Y O U/PRG"). It used to be trimmed off,
   renaming the file on its next save.
+- Disk images with a per-sector error block (175,531 or 197,376 bytes), common
+  in old transfers, now load; the error block is dropped.
 
 ## 1.1.0 — 2026-10-10
 

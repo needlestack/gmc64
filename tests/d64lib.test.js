@@ -237,3 +237,43 @@ describe('d64lib - filenames keep their real spaces', () => {
         expect(Array.from(rawNameOf(disk, ' Y O U/PRG'))).toEqual(Array.from(before));
     });
 });
+
+describe('d64lib - normalizeImage (error-info images)', () => {
+    // Transfer tools often append one read-result byte per sector (683 for 35
+    // tracks, 768 for 40). gmc64 keeps only the sector data.
+    const disk = new Uint8Array(readFileSync(TEST_DISK));
+
+    test('plain 35- and 40-track images pass through unchanged', () => {
+        expect(D64.normalizeImage(disk)).toBe(disk);
+        const forty = new Uint8Array(196608);
+        expect(D64.normalizeImage(forty)).toBe(forty);
+    });
+
+    test('error-info tail is stripped, leaving identical sector data', () => {
+        for (const [extra, base] of [[683, disk], [768, new Uint8Array(196608).fill(7)]]) {
+            const withErrors = new Uint8Array(base.length + extra);
+            withErrors.set(base);
+            withErrors.fill(5, base.length);   // 5 = data block checksum error
+            const out = D64.normalizeImage(withErrors);
+            expect(out.length).toBe(base.length);
+            expect(Buffer.from(out).equals(Buffer.from(base))).toBe(true);
+            // idempotent: normalising the result changes nothing
+            expect(D64.normalizeImage(out)).toBe(out);
+        }
+    });
+
+    test('an error-info image reads the same directory as its plain image', () => {
+        const withErrors = new Uint8Array(disk.length + 683);
+        withErrors.set(disk);
+        withErrors.fill(1, disk.length);       // 1 = sector read OK
+        const a = new D64(disk).getDirectory().map(e => e.fileName);
+        const b = new D64(D64.normalizeImage(withErrors)).getDirectory().map(e => e.fileName);
+        expect(b).toEqual(a);
+    });
+
+    test('non-standard sizes are rejected', () => {
+        for (const n of [0, 174847, 174849, 175530, 196607, 197377]) {
+            expect(D64.normalizeImage(new Uint8Array(n))).toBeNull();
+        }
+    });
+});
