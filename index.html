@@ -184,11 +184,18 @@
       font-size: clamp(1.12rem, 2vw, 1.35rem);
     }
 
+    /* inline-grid sizes the block to the button row's width, so the community button
+       (a grid item, stretched) spans exactly the three buttons above it. */
+    .cta {
+      display: inline-grid;
+      gap: 12px;
+      margin-top: 34px;
+    }
+
     .actions {
       display: flex;
       flex-wrap: wrap;
       gap: 12px;
-      margin-top: 34px;
     }
 
     .button {
@@ -202,6 +209,14 @@
       text-decoration: none;
       font-weight: 700;
       background: transparent;
+    }
+
+    .button.big {
+      min-height: 60px;
+      font-size: 1.15rem;
+      background: var(--c64-cyan);
+      border-color: var(--ink);
+      color: var(--ink);
     }
 
     .button.primary {
@@ -435,6 +450,9 @@
       .wrap { width: min(100% - 28px, 1120px); }
       .strip, .cards { grid-template-columns: 1fr; }
       nav { gap: 10px 14px; }
+      /* Phones: all four buttons stacked, full width, rather than three wrapping unevenly. */
+      .cta { display: grid; }
+      .actions { flex-direction: column; }
     }
   </style>
 </head>
@@ -466,10 +484,13 @@
         <div>
           <h1 id="title">GameMaker in your browser?</h1>
           <p class="dek">Yes, gmc64 is a faithful, modern recreation of Garry Kitchen’s GameMaker. Instantly load old disks, make new games, edit sprites and scenes with a mouse, share as a link or a single HTML file.</p>
-          <div class="actions">
-            <a class="button primary" href="program-editor.html?play_demo=1">Play the demo</a>
-            <a class="button" href="program-editor.html">Open the editor</a>
-            <a class="button" href="https://github.com/needlestack/gmc64">View source</a>
+          <div class="cta">
+            <div class="actions">
+              <a class="button primary" href="program-editor.html?play_demo=1">Play the demo</a>
+              <a class="button" href="program-editor.html">Open the editor</a>
+              <a class="button" href="https://github.com/needlestack/gmc64">View source</a>
+            </div>
+            <a class="button big" href="community.html">Browse community creations →</a>
           </div>
         </div>
         <a class="screen" href="program-editor.html?play_demo=1" aria-label="Try the gmc64 intro demo">
