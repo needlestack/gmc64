@@ -182,6 +182,27 @@
     .audio-tile a { text-decoration: none; min-width: 0; }
     .audio-tile a:hover .name { color: var(--c64-blue); }
 
+    /* Commentary: the authors' memories and Bagnall's notes from his site, in a dialog so
+       the program grid keeps its shape however long the text. */
+    dialog.commentary {
+      width: min(680px, calc(100% - 24px)); max-height: min(86vh, 900px); padding: 0; border: 1px solid var(--line);
+      border-radius: 6px; background: var(--card); color: var(--ink); box-shadow: 0 18px 60px rgba(0, 0, 0, .35);
+    }
+    dialog.commentary::backdrop { background: rgba(20, 20, 40, .45); }
+    .commentary-head {
+      position: sticky; top: 0; display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+      padding: 18px 22px 12px; background: var(--card); border-bottom: 1px solid var(--line);
+    }
+    .commentary-head h2 { margin: 0; font-size: 1.5rem; line-height: 1.15; }
+    .commentary-head button { flex: none; border: 0; background: none; font: 26px/1 system-ui, sans-serif; color: var(--muted); cursor: pointer; padding: 0 2px; }
+    .commentary-body { padding: 6px 22px 20px; }
+    .commentary-body h3 { margin: 18px 0 6px; font-size: 1.05rem; }
+    .commentary-body h3 .role { color: var(--muted); font: 400 .85rem system-ui, sans-serif; margin-left: 6px; }
+    .commentary-body h4 { margin: 14px 0 4px; font-size: .98rem; }
+    .commentary-body p { margin: 0 0 10px; line-height: 1.55; }
+    .commentary-body ul { margin: 0 0 10px; padding-left: 22px; line-height: 1.5; }
+    .commentary-source { margin: 14px 0 0; color: var(--muted); font: 13px system-ui, sans-serif; }
+
     details.dir { margin: 30px 0 0; font: 14px system-ui, sans-serif; color: var(--muted); }
     details.dir summary { cursor: pointer; }
     details.dir table { margin-top: 10px; border-collapse: collapse; font: 13px ui-monospace, Menlo, monospace; }
@@ -291,6 +312,14 @@
     </footer>
   </div>
 
+  <dialog class="commentary" id="commentary" aria-labelledby="commentaryTitle">
+    <div class="commentary-head">
+      <h2 id="commentaryTitle"></h2>
+      <button type="button" id="commentaryClose" aria-label="Close">×</button>
+    </div>
+    <div class="commentary-body" id="commentaryBody"></div>
+  </dialog>
+
   <!-- gmc64's own file parsers: a disk page draws and plays the disk's contents exactly
        as the editors do. -->
   <script src="js/d64lib.js"></script>
@@ -377,6 +406,45 @@
     // (programs nobody has catalogued yet) in the disk's own lettering.
     function titleNode(p, tag = 'span') {
         return el(tag, { class: p.from_filename ? 'filename' : p.title_inferred ? 'inferred' : '', text: p.title });
+    }
+
+    // Commentary from Bagnall's site (catalog/commentary.json in gmc64-archive): entries of
+    // {title?, by: "author"|"curator", paragraphs}, where a paragraph is a string,
+    // {heading} or {item}. The author speaks first, whatever order the old page used:
+    // these are their memories; Bagnall's notes follow.
+    const CURATOR = 'Brian Bagnall';
+    function showCommentary(heading, entries, authorName, sourcePage) {
+        const body = $('commentaryBody');
+        body.replaceChildren();
+        const ordered = [...entries].sort((a, b) => (a.by === 'curator') - (b.by === 'curator'));
+        for (const e of ordered) {
+            const who = e.by === 'author' ? authorName : CURATOR;
+            // Brian is both on his own games: no "webmaster" tag when he's the author.
+            const role = e.by === 'curator' && authorName !== CURATOR ? 'webmaster of the original site' : '';
+            // Page-level sections lead with their title ("Memories"); the speaker goes alongside.
+            const tag = [e.title ? who : '', role].filter(Boolean).join(', ');
+            body.appendChild(el('h3', {}, e.title || who, tag ? el('span', { class: 'role', text: tag }) : null));
+            let list = null;
+            for (const para of e.paragraphs) {
+                if (para.item) {
+                    if (!list) body.appendChild(list = el('ul'));
+                    list.appendChild(el('li', { text: para.item }));
+                    continue;
+                }
+                list = null;
+                body.appendChild(para.heading ? el('h4', { text: para.heading }) : el('p', { text: para }));
+            }
+        }
+        if (sourcePage) body.appendChild(el('p', { class: 'commentary-source' }, 'From ',
+            el('a', { href: sourcePage, text: 'the original page' }), ' on Brian Bagnall’s GameMaker site (2002–2015).'));
+        $('commentaryTitle').textContent = heading;
+        $('commentary').showModal();
+        $('commentary').scrollTop = 0;   // the dialog scrolls, not its body; reopenings start at the top
+    }
+    function commentaryButton(label, open) {
+        const b = el('button', { type: 'button', class: 'btn small', text: label });
+        b.addEventListener('click', open);
+        return b;
     }
 
     // ---------- URL state ----------
@@ -681,11 +749,12 @@
             body.appendChild(n);
         }
         if (p.status === 'coming') body.appendChild(el('p', { class: 'note', text: 'Not playable here yet: this one needs a fix in gmc64 first.' }));
-        if (playable) {
-            body.appendChild(el('div', { class: 'actions' },
-                el('a', { class: 'btn primary small', href: 'play.html?' + q, text: 'Play' }),
-                el('a', { class: 'btn small', href: 'program-editor.html?' + q, text: 'Open in gmc64' })));
-        }
+        const actions = [];
+        if (playable) actions.push(el('a', { class: 'btn primary small', href: 'play.html?' + q, text: 'Play' }),
+                                   el('a', { class: 'btn small', href: 'program-editor.html?' + q, text: 'Open in gmc64' }));
+        if (p.commentary) actions.push(commentaryButton('Commentary',
+            () => showCommentary(p.title, p.commentary, p.credit || d.credit, p.source_page)));
+        if (actions.length) body.appendChild(el('div', { class: 'actions' }, ...actions));
         return el('div', { class: 'program' + (selected ? ' selected' : ''), id: 'p-' + p.id }, shot, body);
     }
 
@@ -730,6 +799,10 @@
             el('p', { class: 'by', text: [d.credit, yearsText(d)].filter(Boolean).join(', ') }),
             desc ? el('p', { class: 'disk-desc', text: desc }) : null,
             d.rights === 'commercial' ? el('p', { class: 'disk-desc note', text: 'Shipped by Activision in 1985 and here for the historical record; © Activision. GameMaker’s own program code is left off this copy.' }) : null);
+        // The author's page-level memories and Bagnall's introduction (Fabian, Paul, Tom).
+        const au = data.authors[d.author];
+        if (au?.commentary) head.appendChild(el('div', { class: 'actions' },
+            commentaryButton('Commentary', () => showCommentary(au.name, au.commentary, au.name, au.page))));
         view.replaceChildren(head);
 
         const selected = d.programs.find(p => p.id === programId);
@@ -818,6 +891,10 @@
     }
 
     // Load both; one failing (or a 404 before the first submission) leaves the other.
+    // <dialog> closes itself on Escape; the × and a click on the backdrop close it too.
+    $('commentaryClose').addEventListener('click', () => $('commentary').close());
+    $('commentary').addEventListener('click', (e) => { if (e.target === $('commentary')) $('commentary').close(); });
+
     Promise.allSettled(SOURCES.map(src => fetch(src.base + 'manifest.json')
         .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}: ${src.base}manifest.json`); return r.json(); })
         .then(m => ({ src, part: src.parse(m) }))))
