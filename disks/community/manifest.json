@@ -1,14 +1,45 @@
 {
   "disks": [
     {
-      "slug": "gmc64-intro",
-      "title": "GMC64 Intro",
-      "description": "The bundled demo — intro, alien-shooter, sound tests, and music.",
-      "credit": "gmc64",
+      "collection": "community",
+      "id": "gmc64-intro",
+      "title": "GMC64 Demo Disk",
+      "credit": "Jonathan Field",
+      "year": 2026,
+      "description": "The disk that ships with gmc64: an intro, an alien shooter, and the sprites, sounds, song and scene they're made from.",
       "disk": "gmc64-intro.d64",
-      "file": "GMC64I/PRG",
-      "poster": "gmc64-intro.png",
-      "added": "2026-07-12"
+      "added": "2026-07-12",
+      "sheets": {
+        "scenes": "gmc64-intro.scenes.png",
+        "sprites": "gmc64-intro.sprites.png"
+      },
+      "counts": {
+        "programs": 2,
+        "scenes": 1,
+        "sprites": 14,
+        "sounds": 4,
+        "songs": 1
+      },
+      "programs": [
+        {
+          "file": "GMC64I/PRG",
+          "id": "gmc64-intro",
+          "title": "GMC64 Intro",
+          "category": "Demo",
+          "genre": "intro",
+          "description": "Balloons, a welcome and a song.",
+          "poster": "gmc64-intro.gmc64i.png"
+        },
+        {
+          "file": "ALIENS/PRG",
+          "id": "gmc64-intro.aliens",
+          "title": "Aliens",
+          "category": "Game",
+          "genre": "shooter",
+          "description": "A small alien shooter.",
+          "poster": "gmc64-intro.aliens.png"
+        }
+      ]
     }
   ]
 }

@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Added
+- The community page now shows **Brian Bagnall's GameMaker archive** alongside
+  new submissions: 31 original disks by Brian Bagnall, Tom Gordon,
+  Fabian Del Priore, Paul Feeley, Chris Federico and Activision, with
+  Bagnall's permission.
+  The archive is served from archive.gmc64.com, not this repository.
+- Each disk has its own page: every program on it, playable, plus contact
+  sheets of its scenes and sprites and its sounds and songs, each opening in its
+  editor. The disk downloads as a `.d64`.
+- Search and filters (author, category, genre) look at every program; a card
+  leads with the program that matched. Cards flip through a disk's programs and
+  sheets on hover, or with dots on touch screens.
+
 ### Fixed
 - File names keep a leading space (" Y O U/PRG"). It used to be trimmed off,
   renaming the file on its next save.

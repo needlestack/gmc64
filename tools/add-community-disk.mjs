@@ -1,22 +1,27 @@
 // tools/add-community-disk.mjs
 //
-// Add a .d64 to disks/community/ with an auto-generated poster PNG and
-// a manifest entry. Uses play.html + Puppeteer to render the poster
-// exactly the way visitors will see it in the listing.
+// Add a .d64 to disks/community/ as one disk entry (the page's unit is the disk): a
+// poster for every program on it, contact sheets of its scenes and sprites for the
+// listing card, and a manifest entry. Posters come from play.html + Puppeteer, so they
+// look exactly as visitors will see them.
 //
 // Usage:
 //   node tools/add-community-disk.mjs <disk.d64> \
-//       --title "Space Blaster" \
+//       --title "Alice's Games" \
 //       --credit "Alice" \
 //       [--description "Brief blurb"] \
-//       [--file GAME/PRG]        (required if disk has 2+ PRGs)
+//       [--program "SPACE /PRG=Space Blaster"]   (repeatable: a title for a program;
+//                                                 untitled ones show their file name)
+//       [--year 2026]
 //       [--poster-seconds 8]     (default 8; capped at 10 by play.html)
-//       [--slug space-blaster]   (default: slugified title)
+//       [--slug alices-games]    (default: slugified title)
 //
 // Output:
 //   disks/community/<slug>.d64
-//   disks/community/<slug>.png
-//   disks/community/manifest.json  (entry appended)
+//   disks/community/<slug>.<program>.png     one per program
+//   disks/community/<slug>.scenes.png / .sprites.png   (only for kinds the disk has)
+//   disks/community/manifest.json            (entry appended; edit it to add a
+//                                             category, genre or description per program)
 
 import { readFileSync, writeFileSync, existsSync, copyFileSync, mkdirSync, statSync } from 'fs';
 import { dirname, join, resolve, basename, extname, normalize } from 'path';
@@ -24,6 +29,8 @@ import { fileURLToPath } from 'url';
 import { createServer } from 'http';
 import puppeteer from 'puppeteer';
 import { bootstrap } from './node-bootstrap.mjs';
+import { renderSheets } from './disk-sheets.mjs';
+import { programEntryId } from './disk-ids.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname  = dirname(__filename);
@@ -36,7 +43,7 @@ function usage(msg) {
     console.error(readFileSync(__filename, 'utf8')
         .split('\n')
         .filter(l => l.startsWith('//'))
-        .slice(0, 20).join('\n'));
+        .slice(0, 30).join('\n'));
     process.exit(1);
 }
 
@@ -53,7 +60,13 @@ function parseArgs(argv) {
             case 'title':          opts.title = val; break;
             case 'credit':         opts.credit = val; break;
             case 'description':    opts.description = val; break;
-            case 'file':           opts.file = val; break;
+            case 'program': {
+                const eq = val.indexOf('=');
+                if (eq < 1) usage(`--program wants "FILE/PRG=Title", got "${val}"`);
+                (opts.programs ||= []).push([val.slice(0, eq), val.slice(eq + 1)]);
+                break;
+            }
+            case 'year':           opts.year = Number(val); break;
             case 'poster-seconds': opts.posterSeconds = parseFloat(val); break;
             case 'slug':           opts.slug = val; break;
             default: usage(`unknown option --${key}`);
@@ -76,21 +89,17 @@ function slugify(s) {
         .replace(/^-+|-+$/g, '');
 }
 
-async function pickPrg(diskPath, requestedFile) {
+// The disk's directory, sorted into what the page shows.
+async function readDisk(diskPath) {
     const gm = await bootstrap();
     const disk = new gm.D64(new Uint8Array(readFileSync(diskPath)));
-    const prgs = disk.getDirectory()
-        .filter(e => /\/PRG$/i.test(e.fileName))
-        .map(e => e.fileName);
-    if (requestedFile) {
-        // Case-insensitive lookup so submitters don't have to match padding.
-        const hit = prgs.find(n => n.toUpperCase() === requestedFile.toUpperCase());
-        if (!hit) usage(`--file "${requestedFile}" not on disk. PRGs: ${prgs.join(', ')}`);
-        return hit;
-    }
-    if (prgs.length === 0) usage('disk has no /PRG files');
-    if (prgs.length === 1) return prgs[0];
-    usage(`disk has ${prgs.length} PRGs — pass --file to pick one. Options: ${prgs.join(', ')}`);
+    const names = disk.getDirectory().map(e => e.fileName);
+    const ext = (n) => (/\/([A-Z]{3})\s*$/i.exec(n) || [])[1]?.toUpperCase();
+    const count = (e) => names.filter(n => ext(n) === e).length;
+    return {
+        prgs: names.filter(n => ext(n) === 'PRG'),
+        counts: { programs: count('PRG'), scenes: count('PIC'), sprites: count('SPR'), sounds: count('SND'), songs: count('SNG') },
+    };
 }
 
 // Minimal static file server rooted at the repo. play.html can't
@@ -181,44 +190,48 @@ async function main() {
 
     const slug = opts.slug || slugify(opts.title);
     if (!slug) usage('slug came out empty — pass --slug explicitly');
-    const diskOut   = join(COMMUNITY, `${slug}.d64`);
-    const posterOut = join(COMMUNITY, `${slug}.png`);
+    const diskOut = join(COMMUNITY, `${slug}.d64`);
+    // Refuse to clobber an existing entry — submitter should bump the slug instead.
+    if (existsSync(diskOut)) usage(`already exists: ${diskOut} (pass a different --slug)`);
+    const manifest = existsSync(MANIFEST) ? JSON.parse(readFileSync(MANIFEST, 'utf8')) : { disks: [] };
+    if (manifest.disks.some(d => d.id === slug)) usage(`manifest already has disk "${slug}"`);
 
-    // Refuse to clobber an existing entry — submitter should bump the slug
-    // instead. Manifest dedupe is enforced on the append step below too.
-    if (existsSync(diskOut))   usage(`already exists: ${diskOut} (pass a different --slug)`);
-    if (existsSync(posterOut)) usage(`already exists: ${posterOut}`);
-
-    const fileName = await pickPrg(opts.disk, opts.file);
-    console.log(`slug: ${slug}\ntitle: ${opts.title}\ncredit: ${opts.credit}\nfile: ${fileName}`);
+    const { prgs, counts } = await readDisk(opts.disk);
+    const titles = new Map((opts.programs || []).map(([f, t]) => [f.trim().toUpperCase(), t]));
+    for (const f of titles.keys()) if (!prgs.some(p => p.trim().toUpperCase() === f)) usage(`--program "${f}" not on disk. Programs: ${prgs.join(', ')}`);
+    console.log(`disk: ${slug}\ntitle: ${opts.title}\ncredit: ${opts.credit}\nprograms: ${prgs.join(', ') || '(none)'}`);
 
     copyFileSync(opts.disk, diskOut);
     console.log(`copied ${basename(opts.disk)} → ${diskOut}`);
 
-    console.log(`rendering poster (poster_seconds=${opts.posterSeconds})…`);
-    await capturePoster({
-        diskAbsPath:  diskOut,
-        fileName,
-        posterSeconds: opts.posterSeconds,
-        outPath:      posterOut
-    });
-    console.log(`wrote ${posterOut}`);
-
-    const manifest = existsSync(MANIFEST)
-        ? JSON.parse(readFileSync(MANIFEST, 'utf8'))
-        : { disks: [] };
-    if (manifest.disks.some(d => d.slug === slug)) {
-        usage(`manifest already has slug "${slug}"`);
+    // Program ids: "<disk>.<name>", the archive's rule (tools/disk-ids.mjs).
+    const programs = [];
+    for (const file of prgs) {
+        const id = programEntryId(slug, file);
+        const poster = `${id}.png`;
+        console.log(`rendering poster for ${file.trim()} (poster_seconds=${opts.posterSeconds})…`);
+        await capturePoster({ diskAbsPath: diskOut, fileName: file, posterSeconds: opts.posterSeconds, outPath: join(COMMUNITY, poster) });
+        const title = titles.get(file.trim().toUpperCase());
+        programs.push({ file, id, title: title || file.split('/')[0].trim() || '(untitled)', ...(title ? {} : { from_filename: true }), poster });
     }
+
+    const sheets = {};
+    const r = await renderSheets(new Uint8Array(readFileSync(diskOut)));
+    for (const kind of ['scenes', 'sprites']) if (r[kind]) {
+        sheets[kind] = `${slug}.${kind}.png`;
+        writeFileSync(join(COMMUNITY, sheets[kind]), r[kind]);
+    }
+
     manifest.disks.push({
-        slug,
-        title:       opts.title,
+        collection: 'community',
+        id: slug,
+        title: opts.title,
+        credit: opts.credit,
+        ...(opts.year ? { year: opts.year } : {}),
         description: opts.description || '',
-        credit:      opts.credit,
-        disk:        `${slug}.d64`,
-        file:        fileName,
-        poster:      `${slug}.png`,
-        added:       new Date().toISOString().slice(0, 10)
+        disk: `${slug}.d64`,
+        added: new Date().toISOString().slice(0, 10),
+        sheets, counts, programs,
     });
     writeFileSync(MANIFEST, JSON.stringify(manifest, null, 2) + '\n');
     console.log(`updated ${MANIFEST}`);

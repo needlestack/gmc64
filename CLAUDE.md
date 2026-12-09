@@ -750,8 +750,26 @@ their own deps.
 | `build-demo.js` | One-shot synthesizer that builds a demo disk from scratch (sprites, scenes, sounds, programs constructed in memory). Not the source of truth for the demo disk anymore — once a disk is hand-edited in the editor, `build-demo.js` is a historical artifact and rebuilding from it would clobber edits. |
 | `screenshot.js` | Puppeteer-driven screenshot utility (`node tools/screenshot.js music-maker.html`). |
 | `make-standalone-fixture.mjs` | Regenerates `tests/disks/gmc64-standalone.d64` from a raw GameMaker standalone export: keeps only the bytes gmc64 extracts (program, data, scenes) plus the load address, verifies extraction is unchanged and GameMaker's runtime region is empty. `node tools/make-standalone-fixture.mjs <standalone.d64> [FILENAME]` |
+| `add-community-disk.mjs` | Adds a submitted disk to `disks/community/`: copies the `.d64`, renders a poster per program and the scene and sprite contact sheets, and writes its entry in `manifest.json`. `node tools/add-community-disk.mjs <disk.d64> --id <id> --title <t> --credit <name> [--program "FILE/PRG=Title"]… [--year <y>]` |
+| `disk-sheets.mjs` | Renders a disk's scene and sprite contact sheets (800×668 PNGs) for the community listing. Used by `add-community-disk.mjs` and by the archive build (`--originals <dir>`). |
+| `disk-ids.mjs` | The program-id rule shared by the community tools: `<disk id>.<program name>`. Mirrored in the archive repo's Python. |
+| `archive-build-original-disks.mjs` | Archive pipeline: builds the hosted copy of each archive disk (GameMaker files in their original order, standalones converted back to a program and its files, everything else left off and recorded). Run from the private gmc64-archive repo; see its README. |
+| `archive-smoke.mjs` | Plays every program on every hosted archive disk in headless Chrome, captures posters, and writes a contact sheet of the results. |
+| `archive-preview.mjs` | Serves `community.html` with a local archive build mounted at `disks/archive/`, or checks the page and screenshots it (`--shots`): links, Play, editors, audio ending, Download. `--live --shots <dir>` runs the same checks against archive.gmc64.com. |
 | `hex-viewer.html` | Browser-based hex viewer for inspecting `.d64`/`.prg` bytes. Loaded by `browser-load.test.js` as a smoke test. |
 | `scale-font.py` | Python script to horizontally compress a font to match the C64's non-square pixel aspect ratio. One-shot — used when generating the woff2 files in `css/fonts/`. |
+
+## Community page and the archive
+
+`community.html` merges two manifests into one list of disks:
+`disks/community/manifest.json` (new submissions, in this repo) and
+`https://archive.gmc64.com/manifest.json` (Brian Bagnall's archive). The
+archive is other people's work, so it lives in a separate **private** repo
+(`needlestack/gmc64-archive`) that Cloudflare deploys to archive.gmc64.com:
+a takedown there is a commit, where in this public repo it would need a
+history rewrite. Never commit archive data here; `.gitignore` refuses
+`disks/archive/`, which is where the page looks when served from localhost.
+Standalone games and Activision's program code are never published.
 
 ## Testing
 

@@ -46,6 +46,9 @@ bludred/
 # Public-facing demo disks (curated content, may evolve over time)
 !disks/
 !disks/**
+# Bagnall's archive is served from archive.gmc64.com (private gmc64-archive repo), never
+# from here: committing it would put other people's work in public history for good.
+disks/archive/
 
 # Wrangler local dev state / secrets (never commit — CF env vars for
 # production go in the Pages dashboard).

@@ -4,18 +4,15 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Community disks — gmc64</title>
-  <meta name="description" content="Play GameMaker games shared by the gmc64 community." />
+  <meta name="description" content="Over a hundred games, movies and demos made with Garry Kitchen's GameMaker, from 1985 to today. Play them in your browser." />
   <link rel="icon" type="image/svg+xml" href="favicon.svg" />
-
-  <!-- Social preview -->
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="gmc64" />
   <meta property="og:title" content="Community disks — gmc64" />
-  <meta property="og:description" content="Play GameMaker games shared by the gmc64 community." />
-
+  <meta property="og:description" content="Garry Kitchen's GameMaker creations, from Brian Bagnall's archive to today, playable in your browser." />
   <style>
-    /* Palette + typography mirror index.html — the community page is
-       part of the same visitor-facing site, not the editor UI. */
+    /* Palette, type and nav mirror index.html: the community page is part of
+       the same visitor-facing site, not the editor UI. */
     :root {
       --bg: #d4d4d4;
       --paper: #dcdcdc;
@@ -27,10 +24,8 @@
       --c64-light-blue: #7869c4;
       --c64-cyan: #67b6bd;
       --accent: var(--c64-blue);
-      --shadow: 0 18px 60px rgba(30, 30, 40, .12);
     }
     * { box-sizing: border-box; }
-    html { scroll-behavior: smooth; }
     body {
       margin: 0;
       font: 16px/1.55 ui-serif, Georgia, Cambria, "Times New Roman", serif;
@@ -41,148 +36,168 @@
     a { color: inherit; text-decoration-thickness: .08em; text-underline-offset: .18em; }
     a:hover { color: var(--accent); }
     .wrap { width: min(1120px, calc(100% - 40px)); margin: 0 auto; }
-
-    header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 24px;
-      padding: 24px 0;
-    }
-    .logo {
-      font-weight: 850;
-      letter-spacing: .045em;
-      font-size: 1.25rem;
-      text-transform: uppercase;
-      text-decoration: none;
-    }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 24px 0; }
+    .logo { font-weight: 850; letter-spacing: .045em; font-size: 1.25rem; text-transform: uppercase; text-decoration: none; }
     .logo::before {
-      content: "";
-      display: inline-block;
-      width: .72em;
-      height: .72em;
-      margin-right: .45em;
-      border-radius: 2px;
+      content: ""; display: inline-block; width: .72em; height: .72em; margin-right: .45em; border-radius: 2px;
       background: linear-gradient(135deg, var(--c64-blue) 0 25%, var(--c64-light-blue) 25% 50%, var(--c64-cyan) 50% 75%, var(--c64-blue) 75%);
       vertical-align: -.04em;
     }
     nav { display: flex; flex-wrap: wrap; gap: 14px 20px; color: var(--muted); font-size: .92rem; }
     nav a { text-decoration: none; }
-
-    /* Editors dropdown — mirrors the version in index.html and (with a
-       different palette) the topbar in js/gmTopbar.js. Keep the three
-       in loose sync. */
-    .nav-dropdown { position: relative; display: inline-flex; }
-    .nav-dropdown-trigger {
-        background: none; border: none; padding: 0; margin: 0;
-        color: inherit; font: inherit; letter-spacing: inherit;
-        cursor: pointer;
+    /* The current section stands out in the nav: accent colour, bolder, underlined. */
+    nav a[aria-current="page"] {
+      color: var(--c64-blue); font-weight: 700;
+      text-decoration: underline; text-decoration-thickness: .12em; text-underline-offset: .35em;
     }
+    /* Editors dropdown — mirrors index.html and (with a different palette) the
+       topbar in js/gmTopbar.js. Keep the three in loose sync. */
+    .nav-dropdown { position: relative; display: inline-flex; }
+    .nav-dropdown-trigger { background: none; border: none; padding: 0; margin: 0; color: inherit; font: inherit; cursor: pointer; }
     .nav-dropdown-trigger:hover { color: var(--accent); }
     .nav-dropdown-chevron { font-size: 0.85em; margin-left: 2px; }
     .nav-dropdown-menu {
-        display: none;
-        position: absolute;
-        top: 100%;
-        left: 0;
-        background: var(--card);
-        border: 1px solid var(--line);
-        border-radius: 4px;
-        padding: 6px 0;
-        margin-top: 8px;
-        min-width: 160px;
-        box-shadow: 0 6px 20px rgba(33, 25, 78, .08);
-        z-index: 100;
+      display: none; position: absolute; top: 100%; left: 0; background: var(--card); border: 1px solid var(--line);
+      border-radius: 4px; padding: 6px 0; margin-top: 8px; min-width: 160px; box-shadow: 0 6px 20px rgba(33, 25, 78, .08); z-index: 100;
     }
     .nav-dropdown[data-open="true"] .nav-dropdown-menu { display: block; }
-    .nav-dropdown-menu a {
-        display: block;
-        padding: 6px 16px;
-        color: var(--ink);
-        white-space: nowrap;
-    }
-    .nav-dropdown-menu a:hover {
-        background: rgba(64, 49, 141, 0.06);
-        color: var(--accent);
-    }
+    .nav-dropdown-menu a { display: block; padding: 6px 16px; color: var(--ink); white-space: nowrap; }
+    .nav-dropdown-menu a:hover { background: rgba(64, 49, 141, 0.06); color: var(--accent); }
 
-    .hero { padding: 20px 0 40px; }
-    h1 {
-      margin: 0;
-      font-size: clamp(2rem, 5vw, 3.4rem);
-      line-height: 1.05;
-      letter-spacing: -.015em;
-    }
-    .dek {
-      margin: 20px 0 0;
-      max-width: 640px;
-      color: var(--muted);
-      font-size: clamp(1.05rem, 1.6vw, 1.2rem);
-    }
+    /* As on the front page: a light rule under the header, the title just below it.
+       The disk view opens the same way. */
+    .hero, #detail { border-top: 1px solid var(--line); padding-top: 40px; }
+    .hero { padding-bottom: 28px; }
+    h1 { margin: 0; font-size: clamp(2rem, 5vw, 3.4rem); line-height: 1.05; letter-spacing: -.015em; }
+    .dek { margin: 20px 0 0; max-width: 680px; color: var(--muted); font-size: clamp(1.05rem, 1.6vw, 1.2rem); }
     .dek a { color: var(--c64-blue); }
 
-    /* Grid of community disks. Same visual language as index.html's
-       .strip tiles — square-ish poster on top, name + credit on the
-       bottom — but larger and 3-across so posters are the primary
-       content, not decoration. */
-    .grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-      gap: 20px;
-      padding: 0 0 72px;
+    /* Filter bar. System sans for controls: they're UI, not prose. */
+    .controls {
+      display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center;
+      padding: 14px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
+      font: 14px/1.3 system-ui, sans-serif;
     }
-    .disk {
-      display: block;
-      overflow: hidden;
-      border: 1px solid var(--line);
-      border-radius: 4px;
-      background: var(--card);
-      text-decoration: none;
-      color: inherit;
-      box-shadow: 0 10px 28px rgba(33, 25, 78, .05);
-      transition: transform 0.1s, box-shadow 0.1s;
+    .controls input[type="search"], .controls select {
+      font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--card); color: var(--ink);
     }
-    .disk:hover {
-      transform: translateY(-2px);
-      box-shadow: 0 14px 32px rgba(33, 25, 78, .08);
-    }
-    .disk img {
-      display: block;
-      width: 100%;
-      aspect-ratio: 4 / 3;
-      object-fit: cover;
-      /* image-rendering: pixelated preserves the 320x200 sharpness on
-         high-DPI displays instead of smoothing. Matches the C64 look. */
-      image-rendering: pixelated;
-      background: black;
-    }
-    .disk-body { padding: 12px 14px 14px; }
-    .disk-title { margin: 0; font-size: 1rem; font-weight: 700; }
-    .disk-credit { margin: 2px 0 0; color: var(--muted); font-size: .85rem; }
-    .disk-desc { margin: 8px 0 0; font-size: .9rem; color: var(--muted); }
+    .controls input[type="search"] { flex: 1 1 220px; min-width: 180px; }
+    .cats { display: inline-flex; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+    .cats button { font: inherit; border: 0; background: var(--card); padding: 6px 10px; cursor: pointer; color: var(--muted); }
+    .cats button + button { border-left: 1px solid var(--line); }
+    .cats button[aria-pressed="true"] { background: var(--c64-blue); color: #fff; }
+    .count { color: var(--muted); margin-left: auto; }
+    .author-note { margin: 14px 0 0; color: var(--muted); font-size: .95rem; max-width: 760px; }
+    .author-note a { color: var(--c64-blue); }
 
-    .empty {
-      text-align: center;
-      padding: 80px 20px;
-      color: var(--muted);
+    /* Listing: one card per disk. */
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 18px; padding: 22px 0 48px; }
+    .disk-card {
+      display: block; overflow: hidden; border: 1px solid var(--line); border-radius: 4px; background: var(--card);
+      text-decoration: none; color: inherit; box-shadow: 0 10px 28px rgba(33, 25, 78, .05); transition: transform .1s, box-shadow .1s;
     }
-    .empty p { margin: 0 0 12px; }
-    .empty a { color: var(--c64-blue); }
+    .disk-card:hover { transform: translateY(-2px); box-shadow: 0 14px 32px rgba(33, 25, 78, .08); }
+    /* Every picture — program poster or contact sheet — is the whole screen at gmc64's
+       display aspect, 6:5 (C64 pixels aren't square: see play.html's #gameCanvas), never
+       cropped. pixelated keeps it sharp when scaled. */
+    .shot { display: block; width: 100%; aspect-ratio: 6 / 5; object-fit: contain; image-rendering: pixelated; background: #000; }
+    .frame { position: relative; }
+    /* Dots to step through a card's pictures. Shown only where there's no hover to flip
+       them (phones, tablets); a mouse flips them by resting on the card. */
+    .dots { display: none; position: absolute; left: 0; right: 0; bottom: 6px; justify-content: center; gap: 2px; }
+    @media (hover: none) { .dots { display: flex; } }
+    .dots button {
+      width: 22px; height: 22px; padding: 0; border: 0; background: none; cursor: pointer;   /* a finger-sized target */
+      display: flex; align-items: center; justify-content: center;
+    }
+    .dots button::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: rgba(255, 255, 255, .5); box-shadow: 0 0 0 1px rgba(0, 0, 0, .5); }
+    .dots button[aria-current="true"]::before { background: #fff; }
+    .card-body { padding: 10px 12px 12px; }
+    .card-title { margin: 0; font-size: 1rem; font-weight: 700; }
+    .meta { margin: 2px 0 0; color: var(--muted); font-size: .82rem; font-family: system-ui, sans-serif; }
+    .lead { margin: 6px 0 0; font-size: .9rem; }
+    .lead .what { font-weight: 600; }
+    .contents { margin: 4px 0 0; font-size: .82rem; color: var(--muted); font-family: system-ui, sans-serif; }
+    .inferred { font-style: italic; }
+    .filename { font-family: ui-monospace, Menlo, monospace; font-size: .92em; white-space: pre; }
+    .badge {
+      display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 3px; font: 600 .7rem/1.6 system-ui, sans-serif;
+      background: #cfcfcf; color: var(--muted); vertical-align: 2px;
+    }
+    .empty { padding: 60px 0; text-align: center; color: var(--muted); }
 
-    footer {
-      border-top: 1px solid var(--line);
-      padding: 24px 0 40px;
-      color: var(--muted);
-      font-size: .9rem;
+    /* Disk view (?disk=<id>): one page per disk, everything on it. */
+    .disk-head { padding: 0 0 22px; border-bottom: 1px solid var(--line); }
+    /* Title and Download on one line: the title wraps, the button stays right. */
+    .disk-title-row { display: flex; align-items: baseline; justify-content: space-between; gap: 18px; flex-wrap: wrap; }
+    .disk-title-row .btn { font: 15px system-ui, sans-serif; flex: none; }
+    .disk-head h2 { margin: 0; font-size: clamp(2rem, 5vw, 3.4rem); line-height: 1.05; letter-spacing: -.015em; }
+    .by { margin: 6px 0 0; color: var(--muted); }
+    .disk-desc { margin: 12px 0 0; max-width: 760px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0 0; font: 15px system-ui, sans-serif; }
+    .btn {
+      display: inline-block; padding: 8px 14px; border-radius: 4px; text-decoration: none; border: 1px solid var(--c64-blue);
+      color: var(--c64-blue); background: var(--card); font: inherit; cursor: pointer;
     }
+    .btn.primary { background: var(--c64-blue); color: #fff; }
+    .btn:hover { filter: brightness(1.08); }
+    .btn.primary:hover { color: #fff; }
+    .btn.small { padding: 5px 11px; font-size: 14px; }
+    section.kind { padding: 26px 0 8px; }
+    section.kind h3 { margin: 0 0 14px; font-size: 1.3rem; }
+    section.kind h3 .n { color: var(--muted); font: 400 .95rem system-ui, sans-serif; margin-left: 6px; }
+    .hint { color: var(--muted); font: 13px system-ui, sans-serif; margin: -8px 0 14px; }
+    .name { font: 12px/1.3 ui-monospace, Menlo, monospace; color: var(--muted); white-space: pre; overflow: hidden; text-overflow: ellipsis; }
 
-    @media (max-width: 860px) {
-      header { align-items: flex-start; flex-direction: column; }
+    .programs { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 18px; }
+    .program { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 4px; background: var(--card); overflow: hidden; }
+    /* The program you came for sits first and stands out. Done with order, so the disk's
+       own program order is untouched in the markup. */
+    .program.selected { order: -1; outline: 3px solid var(--c64-blue); outline-offset: -1px; }
+    .program-body { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 4px; flex: 1; }
+    .program-title { margin: 0; font-weight: 700; }
+    .program-meta { margin: 0; color: var(--muted); font: .82rem system-ui, sans-serif; }
+    .program-desc { margin: 2px 0 0; font-size: .92rem; }
+    .program .note { margin: 2px 0 0; color: var(--muted); font: .82rem system-ui, sans-serif; }
+    .program .actions { margin: auto 0 0; padding-top: 8px; gap: 8px; }
+
+    .sheet { display: grid; gap: 12px; }
+    .sheet.scenes { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+    .sheet.sprites { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
+    .tile { display: block; text-decoration: none; border: 1px solid var(--line); border-radius: 4px; background: var(--card); padding: 6px; }
+    .tile:hover { border-color: var(--c64-blue); }
+    .tile canvas { display: block; width: 100%; image-rendering: pixelated; }
+    .scenes canvas { aspect-ratio: 6 / 5; }
+    /* Sprites sit on their own background colour, centred in a square well. */
+    .sprite-well { display: flex; align-items: center; justify-content: center; aspect-ratio: 1; border-radius: 2px; overflow: hidden; }
+    .sprite-well canvas { width: auto; }
+    .tile .name { margin-top: 5px; }
+    .sheet.audio { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+    .audio-tile { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--card); padding: 6px 8px; }
+    .audio-tile button {
+      flex: none; width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--c64-blue); background: var(--card);
+      color: var(--c64-blue); cursor: pointer; font-size: 12px; line-height: 1;
     }
-    @media (max-width: 560px) {
-      .wrap { width: min(100% - 28px, 1120px); }
-      nav { gap: 10px 14px; }
-    }
+    .audio-tile button[aria-pressed="true"] { background: var(--c64-blue); color: #fff; }
+    .audio-tile a { text-decoration: none; min-width: 0; }
+    .audio-tile a:hover .name { color: var(--c64-blue); }
+
+    details.dir { margin: 30px 0 0; font: 14px system-ui, sans-serif; color: var(--muted); }
+    details.dir summary { cursor: pointer; }
+    details.dir table { margin-top: 10px; border-collapse: collapse; font: 13px ui-monospace, Menlo, monospace; }
+    details.dir td { padding: 1px 14px 1px 0; white-space: pre; vertical-align: top; }
+    details.dir td.fate { font-family: system-ui, sans-serif; white-space: normal; }
+    details.dir tr.omitted td:not(.fate) { text-decoration: line-through; opacity: .7; }
+
+    .missing { border-top: 1px solid var(--line); padding: 28px 0 48px; }
+    .missing h2 { margin: 0 0 10px; font-size: 1.4rem; }
+    .missing ul { margin: 0; padding-left: 1.2em; max-width: 760px; }
+    .missing li { margin: 0 0 10px; }
+    .note { color: var(--muted); font-size: .92rem; }
+    footer { border-top: 1px solid var(--line); margin-top: 36px; padding: 24px 0 40px; color: var(--muted); font-size: .9rem; }
+    footer p { margin: 0 0 10px; max-width: 760px; }
+    @media (max-width: 860px) { header { flex-direction: column; } }
+    @media (max-width: 560px) { .wrap { width: min(100% - 28px, 1120px); } }
   </style>
 </head>
 <body>
@@ -192,8 +207,7 @@
       <nav aria-label="Main navigation">
         <a href="index.html">Home</a>
         <div class="nav-dropdown" data-open="false">
-          <button class="nav-dropdown-trigger" type="button"
-                  aria-haspopup="true" aria-expanded="false">
+          <button class="nav-dropdown-trigger" type="button" aria-haspopup="true" aria-expanded="false">
             Editors<span class="nav-dropdown-chevron" aria-hidden="true">▾</span>
           </button>
           <div class="nav-dropdown-menu" role="menu">
@@ -204,120 +218,654 @@
             <a role="menuitem" href="music-maker.html">Music maker</a>
           </div>
         </div>
-        <a href="community.html" aria-current="page">Community</a>
+        <a href="community.html" id="communityLink" aria-current="page">Community</a>
         <a href="https://github.com/needlestack/gmc64">GitHub</a>
       </nav>
     </header>
 
-    <section class="hero">
+    <!-- Shown on the listing only; a disk page goes straight to the disk. -->
+    <section class="hero" id="hero">
       <h1>Community disks</h1>
       <p class="dek">
-        GameMaker games shared by the gmc64 community. Click any card to
-        play in your browser.
-        <!-- The submission link is intentionally *below* the browse
-             experience — visitors come to play; contributors go looking
-             for how to add theirs. -->
+        Games, movies and demos made with Garry Kitchen's GameMaker, from 1985 to
+        today.
+        <!-- Only once the archive's manifest has loaded: the page works with just the
+             community disks (before the archive goes up, or if it's taken down). -->
+        <span id="archiveDek" hidden>Most come from the archive Brian Bagnall gathered on
+        his <a id="bagnallLink" href="#">GameMaker site</a> from 2002 on.</span>
+        Play any of them here, or open one in gmc64 to see how it was made.
       </p>
     </section>
 
-    <div class="grid" id="grid" aria-live="polite"></div>
+    <!-- List view: one card per disk. -->
+    <section id="list">
+      <div class="controls" role="search">
+        <input type="search" id="q" placeholder="Search programs and disks" aria-label="Search" />
+        <select id="author" aria-label="Author"><option value="">All authors</option></select>
+        <div class="cats" id="cats" role="group" aria-label="Category"></div>
+        <select id="genre" aria-label="Genre"><option value="">All genres</option></select>
+        <select id="sort" aria-label="Sort">
+          <option value="author">By author</option>
+          <option value="year">By year</option>
+          <option value="title">By title</option>
+        </select>
+        <span class="count" id="count" aria-live="polite"></span>
+      </div>
+      <p class="author-note" id="authorNote" hidden></p>
+      <div class="grid" id="grid"></div>
+    </section>
+
+    <!-- Disk view: filled in when ?disk=<id> -->
+    <section id="detail" hidden></section>
+
+    <section class="missing" id="missing">
+      <h2>Missing pieces</h2>
+      <ul id="missingList"></ul>
+      <p class="note">Have one of these on an old floppy? <a href="#share">Send it in</a> and it'll show up here.</p>
+    </section>
 
     <footer>
-      Have a disk to share?
-      <!-- SUBMIT_LINK placeholder — swap for the actual Google Form URL
-           once it's live. Kept as a mailto so the page ships without
-           the form ready. -->
-      <a href="mailto:jfield@gmail.com?subject=Community%20disk%20submission">Send it in</a>
-      and it'll show up here.
+      <p id="share">
+        Have a disk to share?
+        <!-- SUBMIT_LINK placeholder — swap for the actual Google Form URL
+             once it's live. Kept as a mailto so the page ships without
+             the form ready. -->
+        <a href="mailto:jfield@gmail.com?subject=Community%20disk%20submission">Send it in</a>
+        and it'll show up here.
+      </p>
+      <!-- Every view, listing and disk pages alike. Same mailto as above until the
+           submission form exists; the subject tells the two apart. -->
+      <p id="removal">
+        Made one of these programs and would rather it weren't here?
+        <a href="mailto:jfield@gmail.com?subject=Community%20disk%20removal">Let us know</a>
+        and it'll be taken down.
+      </p>
+      <!-- Listing only: explains the italic titles on the cards. -->
+      <p id="italicsNote">Titles in <em>italics</em> are working titles, because the original was untitled.</p>
+      <!-- Disk pages from the archive only ("collection": "archive" in the manifest). -->
+      <p id="archiveCredit" hidden>
+        Collected by Brian Bagnall (mts.net, 2002–2015) and recovered from the
+        <a href="https://web.archive.org/">Internet Archive</a>. Each program is by the
+        author shown. <span id="sourceLink"></span>
+      </p>
     </footer>
   </div>
 
+  <!-- gmc64's own file parsers: a disk page draws and plays the disk's contents exactly
+       as the editors do. -->
+  <script src="js/d64lib.js"></script>
+  <script src="js/c64lib.js"></script>
+  <script src="js/gmSprite.js"></script>
+  <script src="js/gmScene.js"></script>
+  <script src="js/gmSound.js"></script>
+  <script src="js/gmMusic.js"></script>
   <script>
-    // Render the community grid from the manifest. All user-submitted
-    // text (title, credit, description) flows through textContent — not
-    // innerHTML — so a hostile submission can't inject markup.
-    fetch('disks/community/manifest.json')
-        .then(r => r.ok ? r.json() : { disks: [] })
-        .then(manifest => {
-            const grid = document.getElementById('grid');
-            const disks = (manifest && Array.isArray(manifest.disks)) ? manifest.disks : [];
-            if (!disks.length) {
-                grid.outerHTML =
-                    '<div class="empty">' +
-                    '<p>No community disks yet.</p>' +
-                    '<p><a href="mailto:jfield@gmail.com?subject=Community%20disk%20submission">Be the first to share one.</a></p>' +
-                    '</div>';
-                return;
-            }
-            for (const d of disks) {
-                const params = new URLSearchParams({
-                    disk: `disks/community/${d.disk}`,
-                    file: d.file
-                });
-                const a = document.createElement('a');
-                a.className = 'disk';
-                a.href = `play.html?${params}`;
+    // Data: two manifests, merged into one list of disks. The listing doesn't tell them
+    // apart; each disk's "collection" field ("archive" or "community") records which it
+    // is, and a disk page uses it only to credit Bagnall's archive.
+    //   ARCHIVE_BASE/manifest.json    — the original disks from Brian Bagnall's archive,
+    //                                   built and served by the private gmc64-archive
+    //                                   repo (tools/build_site_data.py). Don't hand-edit.
+    //   disks/community/manifest.json — disks people send in now; edited by hand (or by
+    //                                   tools/add-community-disk.mjs).
+    // Every string from either goes through textContent, never innerHTML, so a hostile
+    // submission can't inject markup.
+    //
+    // The unit is the disk: the listing shows one card per disk, the disk page shows
+    // everything on it. Search and filters look at the programs on each disk, and a card
+    // leads with the program that matched.
+    //
+    // The archive lives on its own domain, not in this repo: it is other people's work, and
+    // a takedown there is a commit in a private repo rather than a rewrite of this public
+    // one's history. Its _headers file allows the cross-origin fetch. On a local server the
+    // page reads disks/archive/ instead, which archive-preview.mjs --site mounts there
+    // (point it at a gmc64-archive checkout's site/ to preview before pushing).
+    const LOCAL = ['127.0.0.1', 'localhost'].includes(location.hostname);
+    const ARCHIVE_BASE = LOCAL ? 'disks/archive/' : 'https://archive.gmc64.com/';
+    const SOURCES = [
+        { base: ARCHIVE_BASE, parse: fromArchive },
+        { base: 'disks/community/', parse: fromCommunity },
+    ];
+    const CATS = [['', 'All'], ['Game', 'Games'], ['Demo', 'Demos'], ['Movie', 'Movies'], ['Utility', 'Utilities']];
+    let data = null;
 
-                const img = document.createElement('img');
-                img.src = `disks/community/${d.poster}`;
-                img.alt = `${d.title} — poster frame`;
-                // Not lazy for the first few (above the fold) but the
-                // browser handles that heuristic. Loading=lazy is fine.
-                img.loading = 'lazy';
-                a.appendChild(img);
-
-                const body = document.createElement('div');
-                body.className = 'disk-body';
-                const title = document.createElement('p');
-                title.className = 'disk-title';
-                title.textContent = d.title;
-                body.appendChild(title);
-
-                const credit = document.createElement('p');
-                credit.className = 'disk-credit';
-                credit.textContent = 'by ' + d.credit;
-                body.appendChild(credit);
-
-                if (d.description) {
-                    const desc = document.createElement('p');
-                    desc.className = 'disk-desc';
-                    desc.textContent = d.description;
-                    body.appendChild(desc);
-                }
-
-                a.appendChild(body);
-                grid.appendChild(a);
-            }
-        })
-        .catch(err => {
-            console.error('failed to load manifest', err);
-            document.getElementById('grid').outerHTML =
-                '<div class="empty"><p>Couldn\'t load community disks. Try again in a moment.</p></div>';
-        });
-
-    // Editors-nav dropdown wire-up. Mirrors the inline block in
-    // index.html and the behavior in js/gmTopbar.js.
-    (function() {
-        const dd = document.querySelector('.nav-dropdown');
-        if (!dd) return;
-        const trigger = dd.querySelector('.nav-dropdown-trigger');
-        function setOpen(open) {
-            dd.dataset.open = String(open);
-            trigger.setAttribute('aria-expanded', String(open));
+    const $ = (id) => document.getElementById(id);
+    function el(tag, props = {}, ...kids) {
+        const n = document.createElement(tag);
+        for (const [k, v] of Object.entries(props)) {
+            if (k === 'text') n.textContent = v;
+            else if (k === 'class') n.className = v;
+            else n.setAttribute(k, v);
         }
-        trigger.addEventListener('click', (e) => {
-            e.stopPropagation();
-            setOpen(dd.dataset.open !== 'true');
+        for (const k of kids) if (k) n.appendChild(typeof k === 'string' ? document.createTextNode(k) : k);
+        return n;
+    }
+
+    // ---------- Data ----------
+
+    // Each parser returns { authors, genres, disks, missing, bagnall_site } in one shape.
+    function fromArchive(m) {
+        return { authors: m.authors || {}, genres: m.genres || [], disks: m.disks || [],
+                 missing: m.missing || [], bagnall_site: m.bagnall_site };
+    }
+    // Community disks: id, title, credit, disk and programs[{file, title}] are needed;
+    // the rest is optional. Without an author key, the credit names the author, so the
+    // Author filter still groups one person's disks.
+    function fromCommunity(m) {
+        const authors = {}, disks = [];
+        for (const d of m.disks || []) {
+            const author = d.author || d.credit;
+            authors[author] ||= { name: d.credit };
+            disks.push({ ...d, author, file: d.disk, years: d.year ? [d.year, d.year] : null,
+                programs: (d.programs || []).map(p => ({ id: p.id || `${d.id}.${p.file}`, author, credit: d.credit,
+                    year: d.year, status: 'playable', ...p })) });
+        }
+        return { authors, genres: [], disks, missing: [] };
+    }
+
+    const authorName = (k) => data.authors[k]?.name || k;
+    const yearText = (p) => p.year ? `${p.year}${p.year_approx ? '?' : ''}` : '';
+    const yearsText = (d) => !d.years ? '' : d.years[0] === d.years[1] ? String(d.years[0]) : `${d.years[0]}–${d.years[1]}`;
+    const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+    function contentsText(d) {
+        const c = d.counts;
+        if (!c) return '';
+        return [c.sprites && plural(c.sprites, 'sprite'), c.scenes && plural(c.scenes, 'scene'),
+                c.sounds && plural(c.sounds, 'sound'), c.songs && plural(c.songs, 'song')].filter(Boolean).join(' · ');
+    }
+    // A program's title as the page shows it: working titles in italics, bare file names
+    // (programs nobody has catalogued yet) in the disk's own lettering.
+    function titleNode(p, tag = 'span') {
+        return el(tag, { class: p.from_filename ? 'filename' : p.title_inferred ? 'inferred' : '', text: p.title });
+    }
+
+    // ---------- URL state ----------
+    // q, author, cat, genre, sort for the list; disk=<id> (and program=<id>, the one to
+    // put first) for a disk page. game=<program id> is the old per-game link: it opens
+    // that program's disk with it first.
+    function readState() {
+        const p = new URLSearchParams(location.search);
+        return { q: p.get('q') || '', author: p.get('author') || '', cat: p.get('cat') || '',
+                 genre: p.get('genre') || '', sort: p.get('sort') || 'author',
+                 disk: p.get('disk') || '', program: p.get('program') || '', game: p.get('game') || '' };
+    }
+    function writeState(s, push) {
+        const p = new URLSearchParams();
+        for (const k of ['q', 'author', 'cat', 'genre', 'disk', 'program']) if (s[k]) p.set(k, s[k]);
+        if (s.sort && s.sort !== 'author') p.set('sort', s.sort);
+        const url = location.pathname + (p.toString() ? '?' + p : '');
+        history[push ? 'pushState' : 'replaceState'](null, '', url);
+    }
+    const diskHref = (d, prog) => '?' + new URLSearchParams(prog ? { disk: d.id, program: prog.id } : { disk: d.id });
+
+    // ---------- Listing ----------
+
+    // Does a program pass the program-level filters? Author is checked per disk (a disk
+    // has one author; "friend of Fabian" programs are on Fabian's disks).
+    function programMatches(p, d, s, q) {
+        if (s.cat && p.category !== s.cat) return false;
+        if (s.genre && p.genre !== s.genre) return false;
+        if (q && ![p.title, p.description, p.credit, p.file, d.title, d.disk_name, authorName(d.author)]
+            .join(' ').toLowerCase().includes(q)) return false;
+        return true;
+    }
+    // The program a card leads with: the first match when searching/filtering (catalogued
+    // ones before copies and bare file names), else the disk's first catalogued, playable one.
+    function leadProgram(d, matches, filtering) {
+        const pool = filtering ? matches : d.programs.filter(p => p.status === 'playable');
+        return pool.find(p => !p.from_filename && !p.copy_of) || pool.find(p => !p.from_filename) || pool[0] || null;
+    }
+
+    // Pictures a card flips through: the lead program, up to five more programs, then the
+    // scene and sprite sheets. Capped so the dots stay tappable.
+    function cardFrames(d, lead) {
+        const progs = d.programs.filter(p => p.poster && p !== lead).slice(0, 5);
+        const frames = [];
+        if (lead?.poster) frames.push({ src: d.base + lead.poster, label: lead.title });
+        for (const p of progs) frames.push({ src: d.base + p.poster, label: p.title });
+        if (d.sheets?.scenes) frames.push({ src: d.base + d.sheets.scenes, label: 'scenes' });
+        if (d.sheets?.sprites) frames.push({ src: d.base + d.sheets.sprites, label: 'sprites' });
+        return frames;
+    }
+
+    function card(d, lead, matches, filtering) {
+        const a = el('a', { class: 'disk-card', href: diskHref(d, filtering ? lead : null) });
+        a.addEventListener('click', (e) => {
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;   // let new-tab clicks through
+            e.preventDefault();
+            showDisk(d.id, filtering ? lead?.id : '', true);
         });
-        document.addEventListener('click', (e) => {
-            if (dd.dataset.open === 'true' && !dd.contains(e.target)) setOpen(false);
-        });
-        document.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape' && dd.dataset.open === 'true') {
-                setOpen(false);
-                e.preventDefault();
+
+        // Picture: flips on hover (mouse) or via dots (touch). Later frames load on demand.
+        const frames = cardFrames(d, lead);
+        const img = el('img', { class: 'shot', alt: '', loading: 'lazy' });
+        if (frames.length) img.src = frames[0].src;
+        const frame = el('div', { class: 'frame' }, img);
+        let i = 0, timer = null;
+        const dots = el('div', { class: 'dots' });
+        const show = (n) => {
+            i = n; img.src = frames[n].src;
+            [...dots.children].forEach((b, k) => b.setAttribute('aria-current', String(k === n)));
+        };
+        if (frames.length > 1) {
+            frames.forEach((f, n) => {
+                const b = el('button', { type: 'button', 'aria-label': `Show ${f.label}`, 'aria-current': String(n === 0) });
+                b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); show(n); });
+                dots.appendChild(b);
+            });
+            frame.appendChild(dots);
+            // 900 ms a picture: long enough to take in a poster, short enough to see several.
+            a.addEventListener('mouseenter', () => { clearInterval(timer); timer = setInterval(() => show((i + 1) % frames.length), 900); });
+            a.addEventListener('mouseleave', () => { clearInterval(timer); show(0); });
+        }
+        a.appendChild(frame);
+
+        const title = el('p', { class: 'card-title' }, d.title);
+        if (d.rights === 'commercial') title.appendChild(el('span', { class: 'badge', text: '© Activision' }));
+        const body = el('div', { class: 'card-body' }, title,
+            el('p', { class: 'meta', text: [d.credit, yearsText(d)].filter(Boolean).join(' · ') }));
+
+        const n = d.programs.length;
+        if (filtering && lead) {
+            // "Dino (1 of 3 programs)" / "Dino and 1 more match · 3 programs"
+            const line = el('p', { class: 'lead' }, el('span', { class: 'what' }, titleNode(lead)));
+            line.appendChild(document.createTextNode(matches.length > 1
+                ? ` and ${matches.length - 1} more match · ${plural(n, 'program')}`
+                : ` (${n > 1 ? `${d.programs.indexOf(lead) + 1} of ${n} programs` : 'the only program'})`));
+            body.appendChild(line);
+        } else if (n) {
+            // "R-Type F, Mr. Monster and 2 more"
+            const named = d.programs.filter(p => !p.from_filename && !p.copy_of);
+            const shown = (named.length ? named : d.programs).slice(0, 2);
+            const line = el('p', { class: 'lead' });
+            shown.forEach((p, k) => { if (k) line.appendChild(document.createTextNode(', ')); line.appendChild(titleNode(p)); });
+            if (n > shown.length) line.appendChild(document.createTextNode(` and ${n - shown.length} more`));
+            body.appendChild(line);
+        }
+        const contents = contentsText(d);
+        if (contents) body.appendChild(el('p', { class: 'contents', text: contents }));
+        a.appendChild(body);
+        return a;
+    }
+
+    function renderList() {
+        const s = readState();
+        $('q').value = s.q; $('author').value = s.author; $('genre').value = s.genre; $('sort').value = s.sort;
+        for (const b of $('cats').children) b.setAttribute('aria-pressed', String(b.dataset.cat === s.cat));
+
+        const q = s.q.trim().toLowerCase();
+        const filtering = Boolean(q || s.cat || s.genre);
+        const rows = [];
+        let programCount = 0;
+        for (const d of data.disks) {
+            if (s.author && d.author !== s.author) continue;
+            const matches = filtering ? d.programs.filter(p => programMatches(p, d, s, q)) : [];
+            // A search can also match the disk itself (its title or disk name) when no
+            // category/genre filter asks for a kind of program.
+            const diskHit = q && !s.cat && !s.genre && [d.title, d.disk_name, authorName(d.author)].join(' ').toLowerCase().includes(q);
+            if (filtering && !matches.length && !diskHit) continue;
+            // A disk that matched only by its own name leads as if unfiltered.
+            const byProgram = filtering && matches.length > 0 && !(diskHit && matches.length === d.programs.length);
+            rows.push({ d, matches, byProgram, lead: leadProgram(d, matches, byProgram) });
+            programCount += filtering ? matches.length : d.programs.length;
+        }
+        const minYear = (d) => d.years?.[0] || 9999;
+        const order = Object.keys(data.authors);
+        if (s.sort === 'title') rows.sort((a, b) => a.d.title.localeCompare(b.d.title));
+        else if (s.sort === 'year') rows.sort((a, b) => minYear(a.d) - minYear(b.d) || a.d.title.localeCompare(b.d.title));
+        else rows.sort((a, b) => order.indexOf(a.d.author) - order.indexOf(b.d.author));   // stable: keeps manifest order within an author
+
+        const grid = $('grid');
+        grid.replaceChildren(...rows.map(r => card(r.d, r.lead, r.matches, r.byProgram)));
+        if (!rows.length) grid.replaceChildren(el('p', { class: 'empty', text: 'Nothing matches those filters.' }));
+        $('count').textContent = `${plural(rows.length, 'disk')} · ${plural(programCount, 'program')}`;
+
+        // Only archive authors have a note (and years, and a page on Bagnall's site).
+        const note = $('authorNote');
+        const au = s.author && data.authors[s.author];
+        note.hidden = !(au && (au.note || au.years || au.page));
+        if (!note.hidden) {
+            note.replaceChildren(document.createTextNode([au.name, au.years].filter(Boolean).join(', ') + '. ' + (au.note ? au.note + ' ' : '')));
+            if (au.page) note.appendChild(el('a', { href: au.page, text: 'Original page on Bagnall’s site' }));
+        }
+    }
+
+    // ---------- Disk page ----------
+
+    // GameMaker names its files NAME/EXT (all stored as CBM PRG). The extension decides
+    // the section and the editor that opens it.
+    const KINDS = [
+        { ext: 'PIC', key: 'scenes', title: 'Scenes', editor: 'scene-maker.html' },
+        { ext: 'SPR', key: 'sprites', title: 'Sprites', editor: 'sprite-maker.html' },
+        { ext: 'SND', key: 'sounds', title: 'Sounds', editor: 'sound-maker.html' },
+        { ext: 'SNG', key: 'songs', title: 'Songs', editor: 'music-maker.html' },
+    ];
+    const extOf = (name) => (/\/([A-Z]{3})\s*$/i.exec(name) || [])[1]?.toUpperCase() || '';
+    const editorUrl = (page, disk, file) => page + '?' + new URLSearchParams({ disk, file });
+
+    // C64 pixels are taller than wide: gmc64 shows 320×200 at 6:5, so a pixel is drawn
+    // 4/3 as tall as it is wide ((320/200) / (6/5)). Sprite canvases are stretched to match.
+    const PIXEL_ASPECT = (320 / 200) / (6 / 5);
+
+    function sceneCanvas(bytes) {
+        const c = el('canvas'); c.width = 320; c.height = 200;
+        const img = new ImageData(320, 200);
+        new gmScene(bytes).blitToBuffer(img.data, 320, 200);
+        c.getContext('2d').putImageData(img, 0, 0);
+        return c;
+    }
+
+    // Draw every frame into a roomy buffer, find the box that holds all of them, and
+    // animate within it. Blitting at a fixed origin and cropping sidesteps re-implementing
+    // gmSprite's quad layout here.
+    const SPRITE_BUF = { w: 320, h: 200, gmX: 12 + 60, gmY: 50 + 60 };   // GM (12,50) = buffer (0,0)
+    // Sprite files don't store a speed (programs set it), and gmSprite's default of 30
+    // looked frantic on a sheet of them. GameMaker's 1–31 scale; higher is faster.
+    const PREVIEW_ANIM_SPEED = 28;
+    let animations = [];
+    function spriteTile(bytes) {
+        const sp = new gmSprite(bytes);
+        const n = sp.getNumFrames();
+        const frames = [];
+        let x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1;
+        for (let f = 0; f < n; f++) {
+            const buf = new Uint8ClampedArray(SPRITE_BUF.w * SPRITE_BUF.h * 4);   // alpha 0 = empty
+            sp.blitToBuffer(buf, SPRITE_BUF.w, SPRITE_BUF.h, SPRITE_BUF.gmX, SPRITE_BUF.gmY, f);
+            for (let y = 0; y < SPRITE_BUF.h; y++) for (let x = 0; x < SPRITE_BUF.w; x++) {
+                if (buf[(y * SPRITE_BUF.w + x) * 4 + 3]) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
             }
+            frames.push(buf);
+        }
+        if (x1 < 0) { x0 = y0 = 0; x1 = 23; y1 = 20; }   // all frames blank: a sprite-sized empty box
+        const w = x1 - x0 + 1, h = y1 - y0 + 1;
+        const c = el('canvas'); c.width = w; c.height = h;
+        const ctx = c.getContext('2d');
+        const draw = (f) => {
+            const src = frames[f], img = new ImageData(w, h);
+            for (let y = 0; y < h; y++) img.data.set(src.subarray(((y + y0) * SPRITE_BUF.w + x0) * 4, ((y + y0) * SPRITE_BUF.w + x0 + w) * 4), y * w * 4);
+            ctx.putImageData(img, 0, 0);
+        };
+        draw(0);
+        // 2× native, pixel-aspect corrected, shrunk to fit the well if large.
+        const scale = Math.min(2, 80 / w, 80 / (h * PIXEL_ASPECT));
+        c.style.width = `${w * scale}px`; c.style.height = `${h * scale * PIXEL_ASPECT}px`;
+        // sprite-maker's preview timing: a frame every (32 - speed) refreshes at ~33 ms.
+        if (n > 1) animations.push({ draw, n, f: 0, every: (32 - PREVIEW_ANIM_SPEED) * 33, last: 0 });
+        const well = el('div', { class: 'sprite-well' }, c);
+        well.style.background = `rgb(${c64Palette[sp.getColor(0)].slice(0, 3).join(',')})`;
+        return well;
+    }
+    let animating = false;
+    function animate(t) {
+        for (const a of animations) if (t - a.last >= a.every) { a.f = (a.f + 1) % a.n; a.draw(a.f); a.last = t; }
+        if (animations.length) requestAnimationFrame(animate); else animating = false;
+    }
+
+    // One thing plays at a time; pressing its button again stops it. Neither player
+    // announces when it finishes, so a timer watches: gmMusic clears its isPlaying flag
+    // at the end of the song; gmSound.isPlaying() goes false once its last repeat's
+    // notes have ended (repeat batches overlap, so it doesn't drop out between them).
+    let playing = null, sfx = null;
+    const isDone = (p) => p instanceof gmMusic ? !p.isPlaying : !p.isPlaying();
+    function resetButton(b) { b.setAttribute('aria-pressed', 'false'); b.textContent = '▶'; }
+    function stopPlaying() {
+        if (!playing) return;
+        clearInterval(playing.watch);
+        playing.player.stop();
+        resetButton(playing.button);
+        playing = null;
+    }
+    // Sounds share one AudioContext: gmSound makes its own per instance otherwise, and
+    // browsers cap how many can be open at once. (gmMusic makes and closes its own.)
+    function soundContext() {
+        if (!sfx) {
+            const ctx = new (window.AudioContext || window.webkitAudioContext)();
+            const gain = ctx.createGain();
+            gain.gain.value = 0.1;             // gmSound.initAudio's level
+            gain.connect(ctx.destination);
+            sfx = { ctx, gain };
+        }
+        if (sfx.ctx.state === 'suspended') sfx.ctx.resume();
+        return sfx;
+    }
+    function audioTile(kind, disk, name, bytes) {
+        const button = el('button', { type: 'button', 'aria-pressed': 'false', 'aria-label': `Play ${name.trim()}`, text: '▶' });
+        button.addEventListener('click', () => {
+            const was = playing && playing.button === button;
+            stopPlaying();
+            if (was) return;
+            const isSong = kind.key === 'songs';
+            const player = isSong ? new gmMusic(bytes) : new gmSound(bytes);
+            if (isSong) player.play();
+            else { const { ctx, gain } = soundContext(); player.play(ctx, gain); }
+            const me = { player, button };
+            // First check after 300 ms: gmSound schedules its notes 20 ms ahead, so an
+            // immediate check could see nothing playing yet.
+            me.watch = setInterval(() => {
+                if (playing === me && isDone(player)) { clearInterval(me.watch); resetButton(button); playing = null; }
+            }, 300);
+            playing = me;
+            button.setAttribute('aria-pressed', 'true'); button.textContent = '■';
         });
+        return el('div', { class: 'audio-tile' }, button,
+            el('a', { href: editorUrl(kind.editor, disk, name), title: `Open in the ${kind.title.toLowerCase().replace(/s$/, '')} maker` },
+                el('div', { class: 'name', text: name.split('/')[0] })));
+    }
+
+    function section(title, count, ...kids) {
+        return el('section', { class: 'kind' }, el('h3', {}, title, el('span', { class: 'n', text: String(count) })), ...kids);
+    }
+
+    function programCard(d, p, selected) {
+        const diskUrl = d.base + d.file;
+        const q = new URLSearchParams({ disk: diskUrl, file: p.file || '' });
+        const playable = p.status === 'playable' && p.file;
+        let shot = p.poster ? el('img', { class: 'shot', src: d.base + p.poster, alt: `${p.title}: a frame from the program`, loading: 'lazy' })
+                            : el('div', { class: 'shot' });
+        // The picture plays the program, same as its Play button.
+        if (playable) shot = el('a', { href: 'play.html?' + q, 'aria-label': `Play ${p.title}` }, shot);
+        const body = el('div', { class: 'program-body' }, el('p', { class: 'program-title' }, titleNode(p)));
+        const meta = [p.credit && p.credit !== d.credit ? p.credit : '', yearText(p), [p.category, p.genre].filter(Boolean).join(', '),
+                      Number(p.players) ? plural(Number(p.players), 'player') : '',
+                      { no: 'unfinished', 'no?': 'probably unfinished' }[p.completed] || ''].filter(Boolean);
+        if (meta.length) body.appendChild(el('p', { class: 'program-meta', text: meta.join(' · ') }));
+        if (p.description) body.appendChild(el('p', { class: 'program-desc', text: p.description }));
+        if (p.from_filename) body.appendChild(el('p', { class: 'note', text: 'Not catalogued yet: shown by its file name.' }));
+        if (p.title_inferred) body.appendChild(el('p', { class: 'note', text: 'A working title; the original was untitled.' }));
+        if (p.copy_of) {
+            // The catalogued copy lives on another disk; link to it there.
+            const home = data.disks.find(x => x.programs.some(q => q.id === p.copy_of));
+            const n = el('p', { class: 'note' }, 'Another copy of the one on ');
+            n.appendChild(home ? el('a', { href: diskHref(home, { id: p.copy_of }), text: home.title }) : document.createTextNode('another disk'));
+            n.appendChild(document.createTextNode('.'));
+            body.appendChild(n);
+        }
+        if (p.status === 'coming') body.appendChild(el('p', { class: 'note', text: 'Not playable here yet: this one needs a fix in gmc64 first.' }));
+        if (playable) {
+            body.appendChild(el('div', { class: 'actions' },
+                el('a', { class: 'btn primary small', href: 'play.html?' + q, text: 'Play' }),
+                el('a', { class: 'btn small', href: 'program-editor.html?' + q, text: 'Open in gmc64' })));
+        }
+        return el('div', { class: 'program' + (selected ? ' selected' : ''), id: 'p-' + p.id }, shot, body);
+    }
+
+    // The original directory, with what became of each file on the copy hosted here.
+    // Community disks have no record of an original: their directory is the disk's own.
+    function directoryTable(d, live) {
+        const entries = d.directory || live.map(f => ({ name: f.fileName, blocks: f.fileSize, type: f.fileType, status: 'included' }));
+        const rows = entries.map(e => {
+            const fate = e.status === 'converted' ? `built game: here as ${e.became.filter(n => extOf(n) === 'PRG').map(n => n.trim()).join(', ')} and ${plural(e.became.length - 1, 'file')}`
+                       : e.status === 'omitted' ? `not here: ${e.reason}` : '';
+            return el('tr', { class: e.status }, el('td', { text: String(e.blocks) }), el('td', { text: `"${e.name}"` }),
+                el('td', { text: e.type || 'PRG' }), el('td', { class: 'fate', text: fate }));
+        });
+        const left = entries.filter(e => e.status === 'omitted').length;
+        const summary = d.directory
+            ? `Original directory: “${d.disk_name}”, ${plural(entries.length, 'file')}${left ? `, ${left} not included here` : ''}`
+            : `Directory: ${plural(entries.length, 'file')}`;
+        return el('details', { class: 'dir' }, el('summary', { text: summary }), el('table', {}, ...rows));
+    }
+
+    async function showDisk(id, programId, push) {
+        const d = data.disks.find(x => x.id === id);
+        if (!d) { showList(push); return; }
+        if (push) writeState({ ...readState(), disk: id, program: programId || '', game: '' }, true);
+        stopPlaying();
+        animations = [];
+        $('list').hidden = true; $('hero').hidden = true; $('missing').hidden = true; $('italicsNote').hidden = true;
+        $('archiveCredit').hidden = d.collection !== 'archive';
+        $('sourceLink').replaceChildren(...(d.collection === 'archive' && d.source?.page
+            ? [el('a', { href: d.source.page, text: `${d.credit}’s page on Bagnall’s site` }), document.createTextNode('.')] : []));
+        document.title = `${d.title} — Community disks — gmc64`;
+        window.scrollTo(0, 0);
+
+        const view = $('detail');
+        view.hidden = false;
+        const diskUrl = d.base + d.file;
+        const desc = d.description || (d.collection === 'archive'
+            ? `Disk “${d.disk_name}”${d.source?.disk ? `, ${d.source.disk}` : ''} in ${d.source?.archive || 'the archive'}.` : '');
+        const head = el('div', { class: 'disk-head' },
+            el('div', { class: 'disk-title-row' }, el('h2', { text: d.title }),
+                el('a', { class: 'btn', href: diskUrl, download: `${d.id}.d64`, text: 'Download disk' })),
+            el('p', { class: 'by', text: [d.credit, yearsText(d)].filter(Boolean).join(', ') }),
+            desc ? el('p', { class: 'disk-desc', text: desc }) : null,
+            d.rights === 'commercial' ? el('p', { class: 'disk-desc note', text: 'Shipped by Activision in 1985 and here for the historical record; © Activision. GameMaker’s own program code is left off this copy.' }) : null);
+        view.replaceChildren(head);
+
+        const selected = d.programs.find(p => p.id === programId);
+        if (d.programs.length) view.append(section('Programs', d.programs.length,
+            el('div', { class: 'programs' }, ...d.programs.map(p => programCard(d, p, p === selected)))));
+
+        // Everything else is drawn live from the disk itself.
+        const holder = el('div', {}, el('p', { class: 'note', text: 'Reading the disk…' }));
+        view.append(holder);
+        let d64, dir;
+        try {
+            const r = await fetch(diskUrl);
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            d64 = new D64(new Uint8Array(await r.arrayBuffer()));
+            dir = d64.getDirectory();
+        } catch (err) {
+            console.error('couldn’t read disk', err);
+            holder.replaceChildren(el('p', { class: 'note', text: 'Couldn’t read this disk. Try again in a moment.' }));
+            return;
+        }
+        if (readState().disk !== id) return;   // navigated away while loading
+        const parts = [];
+        for (const kind of KINDS) {
+            const files = dir.filter(f => extOf(f.fileName) === kind.ext);
+            if (!files.length) continue;
+            const isAudio = kind.key === 'sounds' || kind.key === 'songs';
+            const tiles = files.map(f => {
+                try {
+                    const bytes = d64.readFile(f.fileName);
+                    if (isAudio) return audioTile(kind, diskUrl, f.fileName, bytes);
+                    const art = kind.key === 'scenes' ? sceneCanvas(bytes) : spriteTile(bytes);
+                    return el('a', { class: 'tile', href: editorUrl(kind.editor, diskUrl, f.fileName), title: `Open ${f.fileName.trim()} in the editor` },
+                        art, el('div', { class: 'name', text: f.fileName.split('/')[0] }));
+                } catch (err) {
+                    console.error(`couldn't read ${f.fileName}`, err);
+                    return el('div', { class: 'tile' }, el('div', { class: 'name', text: `${f.fileName.split('/')[0]} (unreadable)` }));
+                }
+            });
+            parts.push(section(kind.title, files.length,
+                el('p', { class: 'hint', text: isAudio ? 'Press ▶ to listen; click a name to open it in the editor.' : 'Click one to open it in the editor.' }),
+                el('div', { class: `sheet ${isAudio ? 'audio' : kind.key}` }, ...tiles)));
+        }
+        parts.push(directoryTable(d, dir));
+        holder.replaceChildren(...parts);
+        if (animations.length && !animating) { animating = true; requestAnimationFrame(animate); }
+    }
+
+    function showList(push) {
+        if (push) writeState({ ...readState(), disk: '', program: '', game: '' }, true);
+        stopPlaying();
+        animations = [];
+        $('detail').hidden = true; $('detail').replaceChildren();
+        $('hero').hidden = false; $('list').hidden = false;
+        $('missing').hidden = !data.missing.length;
+        $('italicsNote').hidden = false;
+        $('archiveCredit').hidden = true;
+        document.title = 'Community disks — gmc64';
+        renderList();
+    }
+
+    function route() {
+        const s = readState();
+        if (s.game && !s.disk) {
+            // Old per-game link: its program's disk, that program first.
+            const d = data.disks.find(x => x.programs.some(p => p.id === s.game && !p.copy_of));
+            if (d) { writeState({ ...s, disk: d.id, program: s.game, game: '' }); return showDisk(d.id, s.game, false); }
+        }
+        s.disk ? showDisk(s.disk, s.program, false) : showList(false);
+    }
+
+    function setupControls() {
+        for (const [k, a] of Object.entries(data.authors)) $('author').appendChild(el('option', { value: k, text: a.name }));
+        const used = new Set(data.disks.flatMap(d => d.programs.map(p => p.genre)));
+        for (const g of data.genres) if (used.has(g)) $('genre').appendChild(el('option', { value: g, text: g }));
+        for (const [v, label] of CATS) {
+            const b = el('button', { type: 'button', text: label });
+            b.dataset.cat = v;
+            b.addEventListener('click', () => { writeState({ ...readState(), cat: v }); renderList(); });
+            $('cats').appendChild(b);
+        }
+        const on = (id, ev, key) => $(id).addEventListener(ev, () => { writeState({ ...readState(), [key]: $(id).value }); renderList(); });
+        on('q', 'input', 'q'); on('author', 'change', 'author'); on('genre', 'change', 'genre'); on('sort', 'change', 'sort');
+        if (data.bagnall_site) { $('bagnallLink').href = data.bagnall_site; $('archiveDek').hidden = false; }
+        $('missingList').replaceChildren(...data.missing.map(m =>
+            el('li', {}, el('strong', { text: m.title + '. ' }), document.createTextNode(m.detail))));
+    }
+
+    // Load both; one failing (or a 404 before the first submission) leaves the other.
+    Promise.allSettled(SOURCES.map(src => fetch(src.base + 'manifest.json')
+        .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}: ${src.base}manifest.json`); return r.json(); })
+        .then(m => ({ src, part: src.parse(m) }))))
+    .then(results => {
+        data = { authors: {}, genres: [], disks: [], missing: [], bagnall_site: null };
+        const diskIds = new Set(), programIds = new Set();
+        for (const r of results) {
+            if (r.status === 'rejected') { console.error('failed to load a manifest', r.reason); continue; }
+            const { src, part } = r.value;
+            for (const [k, a] of Object.entries(part.authors)) data.authors[k] ||= a;
+            for (const g of part.genres) if (!data.genres.includes(g)) data.genres.push(g);
+            for (const d of part.disks) {
+                // ?disk= and ?program= must each name one thing: a clash is a manifest
+                // mistake, so say so.
+                if (diskIds.has(d.id)) { console.error(`duplicate disk id ${d.id} in ${src.base}manifest.json; skipped`); continue; }
+                const clash = d.programs.find(p => programIds.has(p.id));
+                if (clash) { console.error(`duplicate program id ${clash.id} in ${src.base}manifest.json; disk ${d.id} skipped`); continue; }
+                diskIds.add(d.id); d.programs.forEach(p => programIds.add(p.id));
+                for (const p of d.programs) if (p.genre && !data.genres.includes(p.genre)) data.genres.push(p.genre);
+                data.disks.push({ ...d, base: src.base });
+            }
+            data.missing.push(...part.missing);
+            data.bagnall_site ||= part.bagnall_site;
+        }
+        if (!data.disks.length) throw new Error('no disks loaded');
+        setupControls(); route();
+    })
+    .catch(err => {
+        console.error(err);
+        $('grid').replaceChildren(el('p', { class: 'empty', text: 'Couldn’t load the disks. Try again in a moment.' }));
+    });
+    window.addEventListener('popstate', () => data && route());
+    // "Community" in the nav returns to the listing, keeping any filters, without a
+    // reload. Modified clicks fall through to the plain link (new tab).
+    $('communityLink').addEventListener('click', (e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || !data) return;
+        e.preventDefault();
+        showList(true);
+    });
+
+    // Editors-nav dropdown, as in index.html.
+    (function () {
+        const dd = document.querySelector('.nav-dropdown');
+        const trigger = dd.querySelector('.nav-dropdown-trigger');
+        const setOpen = (open) => { dd.dataset.open = String(open); trigger.setAttribute('aria-expanded', String(open)); };
+        trigger.addEventListener('click', (e) => { e.stopPropagation(); setOpen(dd.dataset.open !== 'true'); });
+        document.addEventListener('click', (e) => { if (dd.dataset.open === 'true' && !dd.contains(e.target)) setOpen(false); });
+        document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && dd.dataset.open === 'true') { setOpen(false); e.preventDefault(); } });
     })();
   </script>
 </body>
