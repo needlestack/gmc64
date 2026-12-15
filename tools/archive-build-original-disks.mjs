@@ -19,7 +19,7 @@
 // Usage:
 //   node tools/archive-build-original-disks.mjs --staging <dir> --out <dir>
 //   Source disks: <staging>/disks/index.json, written by the archive repo's
-//   tools/stage_disks.py.
+//   tools/stage_disks.py: Bagnall's disks and the contributed ones.
 //
 // Output (<out>/):
 //   <id>.d64     the hosted copy
@@ -82,7 +82,9 @@ async function main() {
     let problems = 0;
     for (const [key, src] of Object.entries(index)) {
         const [archive, disk] = key.split('::');
-        const id = diskPageId(archive, disk);
+        // A contributed disk names its own id (catalog/contributed.json, via stage_disks.py);
+        // the reconstructed archives' ids come from their file names.
+        const id = src.id || diskPageId(archive, disk);
         if (ids.has(id)) throw new Error(`two disks would be ${id}`);
         ids.add(id);
 
@@ -189,7 +191,9 @@ async function main() {
         out[key] = {
             id, file: `${id}.d64`, sha256: createHash('sha256').update(bytes).digest('hex'),
             disk_name: diskName, disk_id: diskId,
-            source: { archive, disk: disk || null },
+            // The original's own hash (stage_disks.py's), beside the copy's: a disk read from
+            // the gmc64 repo can then be checked against that repo's current file.
+            source: { archive, disk: disk || null, sha256: src.sha256 },
             programs, directory, media_lost: lost, free_blocks: copy.getFreeBlocks(),
         };
         const c = (s) => directory.filter(e => e.status === s).length;

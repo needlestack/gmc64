@@ -329,32 +329,25 @@
   <script src="js/gmSound.js"></script>
   <script src="js/gmMusic.js"></script>
   <script>
-    // Data: two manifests, merged into one list of disks. The listing doesn't tell them
-    // apart; each disk's "collection" field ("archive" or "community") records which it
-    // is, and a disk page uses it only to credit Bagnall's archive.
-    //   ARCHIVE_BASE/manifest.json    — the original disks from Brian Bagnall's archive,
-    //                                   built and served by the private gmc64-archive
-    //                                   repo (tools/build_site_data.py). Don't hand-edit.
-    //   disks/community/manifest.json — disks people send in now; edited by hand (or by
-    //                                   tools/add-community-disk.mjs).
-    // Every string from either goes through textContent, never innerHTML, so a hostile
-    // submission can't inject markup.
+    // Data: one manifest, ARCHIVE_BASE/manifest.json, built and served by the private
+    // gmc64-archive repo (tools/build_site_data.py; don't hand-edit). It holds every disk:
+    // the originals from Brian Bagnall's archive ("collection": "archive") and those
+    // contributed since, gmc64's own demo disk among them ("community"). The listing
+    // doesn't tell them apart; a disk page uses the field only to credit Bagnall's archive.
+    // Every string goes through textContent, never innerHTML, so a hostile submission
+    // can't inject markup.
     //
     // The unit is the disk: the listing shows one card per disk, the disk page shows
     // everything on it. Search and filters look at the programs on each disk, and a card
     // leads with the program that matched.
     //
-    // The archive lives on its own domain, not in this repo: it is other people's work, and
+    // The disks live on their own domain, not in this repo: they are other people's work, and
     // a takedown there is a commit in a private repo rather than a rewrite of this public
     // one's history. Its _headers file allows the cross-origin fetch. On a local server the
     // page reads disks/archive/ instead, which archive-preview.mjs --site mounts there
     // (point it at a gmc64-archive checkout's site/ to preview before pushing).
     const LOCAL = ['127.0.0.1', 'localhost'].includes(location.hostname);
     const ARCHIVE_BASE = LOCAL ? 'disks/archive/' : 'https://archive.gmc64.com/';
-    const SOURCES = [
-        { base: ARCHIVE_BASE, parse: fromArchive },
-        { base: 'disks/community/', parse: fromCommunity },
-    ];
     const CATS = [['', 'All'], ['Game', 'Games'], ['Demo', 'Demos'], ['Movie', 'Movies'], ['Utility', 'Utilities']];
     let data = null;
 
@@ -371,26 +364,6 @@
     }
 
     // ---------- Data ----------
-
-    // Each parser returns { authors, genres, disks, missing, bagnall_site } in one shape.
-    function fromArchive(m) {
-        return { authors: m.authors || {}, genres: m.genres || [], disks: m.disks || [],
-                 missing: m.missing || [], bagnall_site: m.bagnall_site };
-    }
-    // Community disks: id, title, credit, disk and programs[{file, title}] are needed;
-    // the rest is optional. Without an author key, the credit names the author, so the
-    // Author filter still groups one person's disks.
-    function fromCommunity(m) {
-        const authors = {}, disks = [];
-        for (const d of m.disks || []) {
-            const author = d.author || d.credit;
-            authors[author] ||= { name: d.credit };
-            disks.push({ ...d, author, file: d.disk, years: d.year ? [d.year, d.year] : null,
-                programs: (d.programs || []).map(p => ({ id: p.id || `${d.id}.${p.file}`, author, credit: d.credit,
-                    year: d.year, status: 'playable', ...p })) });
-        }
-        return { authors, genres: [], disks, missing: [] };
-    }
 
     const authorName = (k) => data.authors[k]?.name || k;
     const yearText = (p) => p.year ? `${p.year}${p.year_approx ? '?' : ''}` : '';
@@ -890,35 +863,16 @@
             el('li', {}, el('strong', { text: m.title + '. ' }), document.createTextNode(m.detail))));
     }
 
-    // Load both; one failing (or a 404 before the first submission) leaves the other.
     // <dialog> closes itself on Escape; the × and a click on the backdrop close it too.
     $('commentaryClose').addEventListener('click', () => $('commentary').close());
     $('commentary').addEventListener('click', (e) => { if (e.target === $('commentary')) $('commentary').close(); });
 
-    Promise.allSettled(SOURCES.map(src => fetch(src.base + 'manifest.json')
-        .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}: ${src.base}manifest.json`); return r.json(); })
-        .then(m => ({ src, part: src.parse(m) }))))
-    .then(results => {
-        data = { authors: {}, genres: [], disks: [], missing: [], bagnall_site: null };
-        const diskIds = new Set(), programIds = new Set();
-        for (const r of results) {
-            if (r.status === 'rejected') { console.error('failed to load a manifest', r.reason); continue; }
-            const { src, part } = r.value;
-            for (const [k, a] of Object.entries(part.authors)) data.authors[k] ||= a;
-            for (const g of part.genres) if (!data.genres.includes(g)) data.genres.push(g);
-            for (const d of part.disks) {
-                // ?disk= and ?program= must each name one thing: a clash is a manifest
-                // mistake, so say so.
-                if (diskIds.has(d.id)) { console.error(`duplicate disk id ${d.id} in ${src.base}manifest.json; skipped`); continue; }
-                const clash = d.programs.find(p => programIds.has(p.id));
-                if (clash) { console.error(`duplicate program id ${clash.id} in ${src.base}manifest.json; disk ${d.id} skipped`); continue; }
-                diskIds.add(d.id); d.programs.forEach(p => programIds.add(p.id));
-                for (const p of d.programs) if (p.genre && !data.genres.includes(p.genre)) data.genres.push(p.genre);
-                data.disks.push({ ...d, base: src.base });
-            }
-            data.missing.push(...part.missing);
-            data.bagnall_site ||= part.bagnall_site;
-        }
+    // The build guarantees each disk and program id names one thing (?disk=, ?program=).
+    fetch(ARCHIVE_BASE + 'manifest.json')
+    .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}: ${ARCHIVE_BASE}manifest.json`); return r.json(); })
+    .then(m => {
+        data = { authors: m.authors || {}, genres: m.genres || [], missing: m.missing || [],
+                 bagnall_site: m.bagnall_site, disks: (m.disks || []).map(d => ({ ...d, base: ARCHIVE_BASE })) };
         if (!data.disks.length) throw new Error('no disks loaded');
         setupControls(); route();
     })

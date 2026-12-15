@@ -109,7 +109,7 @@ async function testEntry(browser, port, entry, diskPath, file, opts) {
     const t0 = Date.now();
     const r = { id: entry.id, title: entry.title, file, disk: diskPath, errors };
     try {
-        // --scale 2 renders posters at 800×668 for the site (as add-community-disk does);
+        // --scale 2 renders posters at 800×668 for the site (the community page's posters);
         // keep the default 1 when comparing frameHash between runs.
         await page.setViewport({ width: 640, height: 400, deviceScaleFactor: opts.scale });
         const params = new URLSearchParams({

@@ -1,6 +1,6 @@
 // tools/archive-preview.mjs
 //
-// Preview community.html (which shows the archive) locally with data that isn't in the repo yet. Serves the repo
+// Preview community.html (which shows the archive) locally with data that isn't in this repo. Serves the repo
 // root, with a staging folder mounted at /disks/archive/ (where the page reads
 // manifest.json, disks and posters, as it will in production). Nothing is copied.
 //
@@ -17,14 +17,18 @@
 //          the local mount only on 127.0.0.1/localhost, so the browser is pointed at
 //          the server under another name, gmc64.test: that exercises the real
 //          cross-origin path, the archive's _headers included.
+//   Both check modes also fail when a disk the archive reads from this repo (the demo
+//   disk) has changed here since the archive was built: rebuild the archive.
 
 import { readFileSync, statSync, mkdirSync } from 'fs';
 import { dirname, join, resolve, extname, normalize } from 'path';
+import { createHash } from 'crypto';
 import { fileURLToPath } from 'url';
 import { createServer } from 'http';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const MOUNT = '/disks/archive/';
+const LIVE_ARCHIVE = 'https://archive.gmc64.com/';
 const MIME = { '.html': 'text/html', '.js': 'application/javascript', '.mjs': 'application/javascript', '.css': 'text/css',
                '.json': 'application/json', '.d64': 'application/octet-stream', '.png': 'image/png', '.svg': 'image/svg+xml',
                '.woff2': 'font/woff2' };
@@ -90,6 +94,16 @@ async function shots(o, port) {
         await page.screenshot({ path: join(o.shots, name), fullPage: full });
         console.log(`shot ${name}  ${url}`);
     };
+    // The archive hosts its own copy of any disk it reads from this repo ("source": {gmc64,
+    // sha256}, built by the archive's build_site_data.py): a changed file here leaves that
+    // copy, its posters and its counts behind until the archive is rebuilt.
+    const manifest = o.live ? await (await fetch(LIVE_ARCHIVE + 'manifest.json')).json()
+                            : JSON.parse(readFileSync(join(o.site, 'manifest.json'), 'utf8'));
+    for (const d of manifest.disks.filter(d => d.source?.gmc64)) {
+        const here = createHash('sha256').update(readFileSync(join(ROOT, d.source.gmc64))).digest('hex');
+        if (here !== d.source.sha256) problems.push(`${d.id}: ${d.source.gmc64} has changed since the archive was built; rebuild it`);
+        else console.log(`${d.id}: built from this repo's current ${d.source.gmc64}`);
+    }
     try {
         await shot('1-list.png', '/community.html');
         // Viewport-only: in the full-page shot, posters below the fold are still lazy

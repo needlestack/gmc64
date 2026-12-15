@@ -867,7 +867,7 @@ function proceedWithProgram(name, bytes) {
     picker.hide();
     document.getElementById('playOverlay').classList.add('active');
     // Fire-and-forget — a poster failure never blocks the play button.
-    // The promise is exposed on window so tooling (add-community-disk,
+    // The promise is exposed on window so tooling (archive-smoke.mjs,
     // future capture scripts) can `await` it instead of polling the
     // canvas. The name is namespaced to make its purpose obvious.
     window.__posterReady = generatePoster();
