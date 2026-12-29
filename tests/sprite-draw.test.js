@@ -422,3 +422,30 @@ describe('sprite-maker — palette is sprite-wide (subsprite edits go to canonic
         await page.close();
     });
 });
+
+test('clearing is one undoable edit even with a custom palette', async () => {
+    const page = await openSpriteMaker();
+    try {
+        await page.evaluate(() => selectColor(1));
+        await page.click('#fatbits td[data-x="0"][data-y="0"]');
+        const snapshot = () => page.evaluate(() => Array.from(currentSprite.serialize()));
+        const painted = await snapshot();
+        expect(await page.evaluate(() => pixelData[0][0])).not.toBe(0);
+
+        await page.evaluate(() => {
+            enterCmdMode();
+            showClearConfirmation();
+            confirmClear(true);
+        });
+        const cleared = await snapshot();
+        expect(await page.evaluate(() => pixelData[0][0])).toBe(0);
+        expect(await page.evaluate(() => currentSprite.getPalette())).toEqual([0, 2, 6, 7]);
+
+        await page.keyboard.down('Control'); await page.keyboard.press('z');
+        expect(await snapshot()).toEqual(painted);
+        await page.keyboard.press('y'); await page.keyboard.up('Control');
+        expect(await snapshot()).toEqual(cleared);
+    } finally {
+        await page.close();
+    }
+});

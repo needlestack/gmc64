@@ -1819,10 +1819,7 @@ function confirmClear(doIt) {
     document.removeEventListener('keydown', clearKeyHandler);
 
     if (doIt) {
-        // Preserve the palette across the reset. newSprite() builds a fresh
-        // sprite with the default palette; we copy the user's current colours
-        // onto it afterwards so a clear doesn't yank the palette back to green.
-        const savedPalette = currentSprite ? currentSprite.getPalette() : [...DEFAULT_SPRITE_COLORS];
+        const palette = currentSprite ? currentSprite.getPalette() : DEFAULT_SPRITE_COLORS;
 
         // Reset sprite-shape defaults: multicolor on, no V/H magnification.
         // newSprite() reads setupState, so set this before calling it.
@@ -1830,16 +1827,8 @@ function confirmClear(doIt) {
         setupState.vMag = false;
         setupState.hMag = false;
 
-        // Create a new blank sprite
-        newSprite();
-
-        // Restore palette onto the fresh sprite
-        if (currentSprite) {
-            currentSprite.setPalette(savedPalette);
-        }
-        updatePaletteDisplay();
-        updatePreview();
-        updateFatBits();
+        // Clear is one edit. Use the final palette before updatePreview checkpoints it.
+        newSprite({ palette, resetHistory: false });
     }
 
     // Clear message and exit cmd mode
@@ -2451,12 +2440,12 @@ function rawBytesToPixelData(rawBytes) {
 }
 
 // Create a new blank sprite
-function newSprite() {
+function newSprite({ palette = DEFAULT_SPRITE_COLORS, resetHistory = true } = {}) {
     currentFrame = 0;
     currentQuad = 0;
     currentSpriteFileName = null;
 
-    // Create actual sprite object with default palette baked in.
+    // Create actual sprite object with the selected palette baked in.
     currentSprite = gmSprite.createBlank({
         name: 'NEW',
         isMultiColor: setupState.isMultiColor,
@@ -2465,10 +2454,10 @@ function newSprite() {
         numFrames: 1,
         xPosition: 100,
         yPosition: 100,
-        bgColor:  DEFAULT_SPRITE_COLORS[0],
-        gmColor1: DEFAULT_SPRITE_COLORS[1],
-        gmColor2: DEFAULT_SPRITE_COLORS[2],
-        gmColor3: DEFAULT_SPRITE_COLORS[3]
+        bgColor:  palette[0],
+        gmColor1: palette[1],
+        gmColor2: palette[2],
+        gmColor3: palette[3]
     });
 
     // Rebuild the grid in case the previous sprite had a different color mode —
@@ -2484,7 +2473,7 @@ function newSprite() {
     updatePaletteForColorMode();
     updateFatBits();
     updatePreview();
-    resetUndoHistory();   // a fresh sprite starts with clean undo history
+    if (resetHistory) resetUndoHistory();   // a fresh sprite starts with clean undo history
 }
 
 // Drawing drag state — 'draw' or 'erase' — decided on the initial press
