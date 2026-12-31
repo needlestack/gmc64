@@ -1828,7 +1828,14 @@ function confirmClear(doIt) {
         setupState.hMag = false;
 
         // Clear is one edit. Use the final palette before updatePreview checkpoints it.
+        const fileName = currentSpriteFileName;
+        const stepBefore = undoBaseline;
         newSprite({ palette, resetHistory: false });
+        if (undoBaseline !== stepBefore) {
+            undoBaseline.fileNameAcrossClear = fileName;   // see swapFileNameAcrossClear
+        } else {
+            currentSpriteFileName = fileName;   // already blank: nothing to undo, so keep the name
+        }
     }
 
     // Clear message and exit cmd mode
@@ -3034,15 +3041,26 @@ function _restoreState(snap) {
         updateFrameButton();
         updateQuadButton();
         updatePaletteDisplay();
+        updatePaletteForColorMode();   // the step may cross a mode change: hi-res hides rows 2 and 3
         updateFatBits();
         updatePreview();
     } finally {
         restoringUndo = false;
     }
 }
+// Clear is the only undoable edit that changes the file name, so only its snapshot
+// carries one: the name belonging to the other side of the Clear. Crossing the
+// Clear in either direction swaps it with the current name. Names are deliberately
+// not in every snapshot: load A, edit, save as B, undo would then offer A in the
+// save box and invite overwriting the original.
+function swapFileNameAcrossClear(snap) {
+    if (!('fileNameAcrossClear' in snap)) return;
+    [currentSpriteFileName, snap.fileNameAcrossClear] = [snap.fileNameAcrossClear, currentSpriteFileName];
+}
 function undoEdit() {
     maybeCheckpoint();               // flush any not-yet-recorded change first
     if (!undoStack.length) return;
+    swapFileNameAcrossClear(undoBaseline);   // the step being left
     redoStack.push(undoBaseline);
     undoBaseline = undoStack.pop();
     _restoreState(undoBaseline);
@@ -3051,6 +3069,7 @@ function redoEdit() {
     if (!redoStack.length) return;
     undoStack.push(undoBaseline);
     undoBaseline = redoStack.pop();
+    swapFileNameAcrossClear(undoBaseline);   // the step being re-entered
     _restoreState(undoBaseline);
 }
 // Cmd/Ctrl+Z = undo, Cmd/Ctrl+Shift+Z or Ctrl+Y = redo. Skips text fields (so

@@ -449,3 +449,68 @@ test('clearing is one undoable edit even with a custom palette', async () => {
         await page.close();
     }
 });
+
+describe('sprite-maker — undoing a Clear brings the file name back', () => {
+    // Clear drops the file name (the blank sprite is a new one), so the save box
+    // must offer it again once the Clear is undone.
+    const setup = async () => {
+        const page = await openSpriteMaker();
+        await page.evaluate(() => selectColor(1));
+        await page.click('#fatbits td[data-x="0"][data-y="0"]');
+        await page.evaluate(() => {
+            saveSprite('FIRST/SPR');
+            loadSpriteFromDisk('FIRST/SPR', disk.loadFile('FIRST/SPR'));
+        });
+        return page;
+    };
+
+    test('undo restores the name, redo drops it again', async () => {
+        const page = await setup();
+        try {
+            const names = await page.evaluate(() => {
+                const seen = [currentSpriteFileName];
+                confirmClear(true); seen.push(currentSpriteFileName);
+                undoEdit();         seen.push(currentSpriteFileName);
+                redoEdit();         seen.push(currentSpriteFileName);
+                undoEdit();         seen.push(currentSpriteFileName);
+                return seen;
+            });
+            expect(names).toEqual(['FIRST/SPR', null, 'FIRST/SPR', null, 'FIRST/SPR']);
+        } finally {
+            await page.close();
+        }
+    });
+
+    test('a name given to the cleared sprite comes back on redo', async () => {
+        const page = await setup();
+        try {
+            const names = await page.evaluate(() => {
+                confirmClear(true);
+                saveSprite('SECOND/SPR');
+                undoEdit(); undoEdit();   // the save renamed the sprite: its own step
+                const undone = currentSpriteFileName;
+                redoEdit(); redoEdit();
+                return [undone, currentSpriteFileName];
+            });
+            expect(names).toEqual(['FIRST/SPR', 'SECOND/SPR']);
+        } finally {
+            await page.close();
+        }
+    });
+
+    test('undoing an ordinary edit after Save As keeps the new name', async () => {
+        // Going back to the old name would invite overwriting the original file.
+        const page = await setup();
+        try {
+            await page.click('#fatbits td[data-x="1"][data-y="0"]');
+            const name = await page.evaluate(() => {
+                saveSprite('SECOND/SPR');
+                undoEdit(); undoEdit();
+                return currentSpriteFileName;
+            });
+            expect(name).toBe('SECOND/SPR');
+        } finally {
+            await page.close();
+        }
+    });
+});

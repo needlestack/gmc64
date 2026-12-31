@@ -163,3 +163,26 @@ describe('sprite-maker — clearing a sprite leaves no ghost cells from the prev
 
 // (Copy-dropdown frame-count coverage now lives in tests/sprite-frames.test.js
 // under the "31 slots" model — every dropdown always shows 31 options.)
+
+describe('sprite-maker — undo and redo keep the palette rows in step with the mode', () => {
+    test('undoing the Clear of a hi-res sprite hides rows 2 and 3 again', async () => {
+        const page = await openSpriteMaker();
+        await writeHiResSpriteToDisk(page, 'HIRES/SPR');
+
+        const seen = await page.evaluate(() => {
+            const rows = () => [2, 3].map(i => document.getElementById(`color${i}Swatch`).style.visibility);
+            loadSpriteFromDisk('HIRES/SPR', disk.loadFile('HIRES/SPR'));
+            confirmClear(true);
+            const cleared = rows();
+            undoEdit();
+            const undone = rows();
+            redoEdit();
+            return { cleared, undone, redone: rows() };
+        });
+
+        expect(seen.cleared).toEqual(['visible', 'visible']);
+        expect(seen.undone).toEqual(['hidden', 'hidden']);
+        expect(seen.redone).toEqual(['visible', 'visible']);
+        await page.close();
+    });
+});

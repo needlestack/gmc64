@@ -17,6 +17,7 @@
 
 ### Fixed
 - Clearing a sprite can now be undone and redone in one step, even with a custom palette.
+  Undo also brings back its file name, and the right colour rows for a hi-res sprite.
 - File names keep a leading space (" Y O U/PRG"). It used to be trimmed off,
   renaming the file on its next save.
 - Disk images with a per-sector error block (175,531 or 197,376 bytes), common
