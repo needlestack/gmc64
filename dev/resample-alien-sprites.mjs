@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync } from 'fs';
 import puppeteer from 'puppeteer';
 const B='/Users/jfield/GMC64/code/js/';
 for (const f of ['d64lib','c64lib','gmSprite']) await import(B+f+'.js');
-const { D64, gmSprite } = globalThis;
+const { D64, SpriteGroup } = globalThis;
 const DISK='/Users/jfield/GMC64/quadropus/quadropus.d64';
 const IMG='/Users/jfield/GMC64/quadropus/images/alienstrip.gif';
 const GREEN=0x05, VOFF=1;                 // 18 logical rows placed at hi-res rows 1..18
@@ -34,7 +34,7 @@ const previewRows=[];
 for(const job of JOBS){
   const framesRGBA=await extract(job.frames);
   const blank=job.blank||0;
-  const sprite=gmSprite.createBlank({ name:job.name, isMultiColor:false, numFrames:job.frames.length+blank, bgColor:0, gmColor1:GREEN });
+  const sprite=SpriteGroup.createBlank({ name:job.name, isMultiColor:false, numFrames:job.frames.length+blank, bgColor:0, gmColor1:GREEN });
   framesRGBA.forEach((rgba,f)=>{
     const buf=new Uint8Array(64);
     for(let lr=0;lr<18;lr++){ const row=lr+VOFF;
@@ -48,7 +48,7 @@ for(const job of JOBS){
   const fn=job.name.padEnd(6,' ')+'/SPR';
   if(disk.readFile(fn)) disk.deleteFile(fn);
   disk.writeFile(fn, spr, D64.FILE_TYPE_PRG);
-  const rt=new gmSprite(spr);
+  const rt=new SpriteGroup(spr);
   const frs=[]; for(let f=0;f<rt.getNumFrames();f++){ const fr=rt.getFrame(0,f); frs.push({w:fr.width,h:fr.height,px:Array.from(fr.pixels)}); }
   previewRows.push({name:job.name, frs});
   console.log(`${fn}: ${rt.getNumFrames()} frames, mc=${rt.sprite[0].isMultiColor} (hi-res), ${spr.length}b`);

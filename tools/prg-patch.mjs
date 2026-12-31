@@ -242,17 +242,17 @@ export function findMediaIdx(pd, type, name) {
 }
 
 /**
- * Add a sprite to the mediaStore. Constructs a gmSprite instance from the
+ * Add a sprite to the mediaStore. Constructs a SpriteGroup instance from the
  * bytes so the serializer knows how to emit it. Returns the assigned index.
  */
 export function addSprite(pd, name, spriteFileData) {
-    if (!globalThis.gmSprite) {
-        throw new Error('addSprite: globalThis.gmSprite not loaded — call bootstrap() first');
+    if (!globalThis.SpriteGroup) {
+        throw new Error('addSprite: globalThis.SpriteGroup not loaded — call bootstrap() first');
     }
     const entry = {
         name: name.padEnd(6, ' ').substring(0, 6),
         type: 'sprite',
-        sprite: new globalThis.gmSprite(spriteFileData),
+        sprite: new globalThis.SpriteGroup(spriteFileData),
         spriteFileData,
         quadIndex: 0,
     };

@@ -10,11 +10,11 @@
 // - Rendering to c64Screen buffer
 //
 // === SPRITE SLOT ARCHITECTURE ===
-// Each of the 8 sprite slots has its OWN gmSprite instance (spriteInstance).
+// Each of the 8 sprite slots has its OWN SpriteGroup instance (spriteInstance).
 // This matches real C64 hardware where each sprite has independent color registers.
 //
 // When "sprite X is name" executes:
-//   1. A NEW gmSprite is created from mediaStore[idx].spriteFileData
+//   1. A NEW SpriteGroup is created from mediaStore[idx].spriteFileData
 //   2. The instance is stored in sprites[X].spriteInstance
 //   3. The slot now has independent colors from other slots using the same sprite
 //
@@ -27,12 +27,12 @@
 //     color 1 register (colors 2/3 are shared across all sprites)
 //
 // For shared colors (2 and 3), the runtime iterates all 8 slots and calls
-// setSharedColor() on each slot's spriteInstance.
+// setColor() on each slot's spriteInstance.
 //
 // Dependencies (must be loaded before this file):
 // - c64lib.js (c64Palette, c64ColorNames, decodeString, decodeChar)
 // - c64Screen.js (c64Screen class)
-// - gmSprite.js (gmSprite class)
+// - gmSprite.js (SpriteGroup and Sprite classes)
 // - gmScene.js (gmScene class)
 // - gmSound.js (gmSound class)
 // - gmOpcodes.js (gmOpcodes, formatInstruction)
@@ -180,31 +180,31 @@ class gmVM {
 
         // === SPRITE SLOTS ===
         // 8 hardware sprite slots, matching the C64's sprite hardware.
-        // Each slot has its OWN gmSprite instance (spriteInstance) so colors
+        // Each slot has its OWN SpriteGroup instance (spriteInstance) so colors
         // can be changed independently per slot.
         //
         // === MULTI-PART SPRITES AT RUNTIME ===
         // Multi-part sprites combine up to 4 C64 hardware sprites. At runtime:
-        //   - Main slot: Has spriteInstance (the gmSprite with all quads)
+        //   - Main slot: Has spriteInstance (the SpriteGroup with all quads)
         //   - Subsprite slots: Marked isSubsprite=true, NO spriteInstance
         //
-        // The main slot's gmSprite renders ALL quads. Subsprite slots are empty
+        // The main slot's SpriteGroup renders ALL quads. Subsprite slots are empty
         // placeholders that reserve the hardware sprite slot.
         //
         // When "sprite N is BIGSHIP" executes for a 4-quad sprite:
-        //   slot[N]:   spriteInstance=gmSprite, isSubsprite=false
+        //   slot[N]:   spriteInstance=SpriteGroup, isSubsprite=false
         //   slot[N+1]: spriteInstance=null,     isSubsprite=true, parentSlotIdx=N, quadIndex=1
         //   slot[N+2]: spriteInstance=null,     isSubsprite=true, parentSlotIdx=N, quadIndex=2
         //   slot[N+3]: spriteInstance=null,     isSubsprite=true, parentSlotIdx=N, quadIndex=3
         //
         // This matches how mediaStore entries work (see gmParser.js):
-        //   - Main entry has the gmSprite
-        //   - Marker entries reference same gmSprite but have quadIndex > 0
+        //   - Main entry has the SpriteGroup
+        //   - Marker entries reference same SpriteGroup but have quadIndex > 0
         //
         // See CLAUDE.md "Multi-Part Sprites" for full documentation.
         //
         // Key fields:
-        //   spriteInstance: The gmSprite object for this slot (null for subsprite slots)
+        //   spriteInstance: The SpriteGroup object for this slot (null for subsprite slots)
         //   spriteName: Media-store name of the currently-loaded sprite. Compared
         //               on assignment to detect a sprite *change* — new sprite
         //               resets frame state, same sprite keeps it (so re-issuing
@@ -215,7 +215,7 @@ class gmVM {
         for (let i = 0; i < 8; i++) {
             this.sprites[i] = {
                 spriteName: null,     // See docblock above — used for change detection.
-                spriteInstance: null, // gmSprite instance (each slot gets its own copy for independent colors)
+                spriteInstance: null, // SpriteGroup instance (each slot gets its own copy for independent colors)
                 x: 0,
                 y: 0,
                 direction: 0,         // 0-255 (0=up, 64=right, 128=down, 192=left)
@@ -414,7 +414,7 @@ class gmVM {
         }
 
         // Sprites are now created on-demand in sprite assignment (opcode 0x27)
-        // Each slot gets its own gmSprite instance from mediaStore[idx].spriteFileData
+        // Each slot gets its own SpriteGroup instance from mediaStore[idx].spriteFileData
         // This allows each slot to have independent colors
     }
 
@@ -1150,7 +1150,7 @@ class gmVM {
                 break;
 
             case 0x27: // sprite X is [name]
-                // Creates a NEW gmSprite instance for this slot from mediaStore.
+                // Creates a NEW SpriteGroup instance for this slot from mediaStore.
                 // Each slot gets its own instance so colors can vary independently.
                 // (See file header comment for why this is necessary)
                 {
@@ -1280,10 +1280,10 @@ class gmVM {
 
                             // Compare actual sprite data to determine if this is the expected subsprite
                             // We compare the first frame's image data between:
-                            //   - parentSprite.sprite[quadIdx] (the subsprite embedded in parent)
-                            //   - assignedSprite.sprite[assignedQuadIndex] (the corresponding quad in assigned sprite)
-                            const parentSubspriteData = parentSprite.sprite[quadIdx]?.imageData?.[0];
-                            const assignedSpriteData = assignedSprite?.sprite?.[assignedQuadIndex]?.imageData?.[0];
+                            //   - parentSprite.parts[quadIdx] (the subsprite embedded in parent)
+                            //   - assignedSprite.parts[assignedQuadIndex] (the corresponding quad in assigned sprite)
+                            const parentSubspriteData = parentSprite.parts[quadIdx]?.imageData?.[0];
+                            const assignedSpriteData = assignedSprite?.parts?.[assignedQuadIndex]?.imageData?.[0];
 
                             let isSameSprite = false;
                             if (parentSubspriteData && assignedSpriteData &&
@@ -1310,7 +1310,7 @@ class gmVM {
                             const parentX320 = (parentSlot.x - 12) * 2;
                             const parentY200 = parentSlot.y - 50;
                             // Get quad position (includes subsprite offset)
-                            const quadPos = parentSprite.getQuadPosition(quadIdx, parentX320, parentY200);
+                            const quadPos = parentSprite.getPartPosition(quadIdx, parentX320, parentY200);
                             // Convert back to GM coordinates
                             const newGmX = quadPos.x / 2 + 12;
                             const newGmY = quadPos.y + 50;
@@ -1323,7 +1323,7 @@ class gmVM {
                             parentSlot.skipQuads.add(quadIdx);
 
                             // Set up this slot as an independent sprite with new instance
-                            slot.spriteInstance = new gmSprite(dataEntry.spriteFileData);
+                            slot.spriteInstance = new SpriteGroup(dataEntry.spriteFileData);
                             slot.spriteName = spriteName;
                             slot.x = newGmX;
                             slot.y = newGmY;
@@ -1355,8 +1355,8 @@ class gmVM {
                         // Before assigning, clear any subsprite flags that THIS slot previously set
                         // (in case we're replacing a multi-part sprite with a different one)
                         const oldSpriteInstance = slot.spriteInstance;
-                        if (oldSpriteInstance && oldSpriteInstance.sprite[0].numSprites > 1) {
-                            const oldNumSubsprites = oldSpriteInstance.sprite[0].numSprites - 1;
+                        if (oldSpriteInstance && oldSpriteInstance.parts.length > 1) {
+                            const oldNumSubsprites = oldSpriteInstance.parts.length - 1;
                             for (let sub = 1; sub <= oldNumSubsprites; sub++) {
                                 if (spriteIndex + sub < 8) {
                                     this.sprites[spriteIndex + sub].isSubsprite = false;
@@ -1371,9 +1371,9 @@ class gmVM {
                         // Only reset frame state if actually changing to a different sprite
                         const isNewSprite = slot.spriteName !== spriteName;
 
-                        // Create a NEW gmSprite instance for this slot (each slot gets its own copy)
+                        // Create a NEW SpriteGroup instance for this slot (each slot gets its own copy)
                         // This allows each slot to have independent colors
-                        slot.spriteInstance = new gmSprite(dataEntry.spriteFileData);
+                        slot.spriteInstance = new SpriteGroup(dataEntry.spriteFileData);
                         slot.spriteName = spriteName;
                         slot.visible = true;
                         slot.isSubsprite = false;
@@ -1390,9 +1390,9 @@ class gmVM {
                         }
 
                         // Check if this is a multi-part sprite and mark subsequent slots as subsprites
-                        const gmSpriteObj = slot.spriteInstance;
-                        if (gmSpriteObj.sprite[0].numSprites > 1) {
-                            const numSubsprites = gmSpriteObj.sprite[0].numSprites - 1;
+                        const group = slot.spriteInstance;
+                        if (group.parts.length > 1) {
+                            const numSubsprites = group.parts.length - 1;
 
                             // Check for existing overrides BEFORE marking subsprite slots
                             // If a subsprite slot already has an independent sprite (override like "blank"),
@@ -1452,8 +1452,8 @@ class gmVM {
 
                     // Clear any subsprite reservations this sprite had
                     const oldSpriteInstance = slot.spriteInstance;
-                    if (oldSpriteInstance && oldSpriteInstance.sprite[0].numSprites > 1) {
-                        const oldNumSubsprites = oldSpriteInstance.sprite[0].numSprites - 1;
+                    if (oldSpriteInstance && oldSpriteInstance.parts.length > 1) {
+                        const oldNumSubsprites = oldSpriteInstance.parts.length - 1;
                         for (let sub = 1; sub <= oldNumSubsprites; sub++) {
                             if (spriteIndex + sub < 8) {
                                 const subSlot = this.sprites[spriteIndex + sub];
@@ -1554,7 +1554,7 @@ class gmVM {
             // Color 1 is per-slot (each sprite can have different color 1).
             // Colors 2/3 are shared (must update ALL slot instances).
             //
-            // Because each slot has its own gmSprite instance, setting color 1
+            // Because each slot has its own SpriteGroup instance, setting color 1
             // on one slot doesn't affect another, even if both use the same
             // sprite. This is critical for programs that use the same sprite
             // image in multiple slots with different per-slot colors.
@@ -1589,7 +1589,7 @@ class gmVM {
                     const colorSlot = arg1 + 1;  // bytecode 1→slot 2, bytecode 2→slot 3
                     for (let i = 0; i < 8; i++) {
                         if (this.sprites[i].spriteInstance) {
-                            this.sprites[i].spriteInstance.setSharedColor(colorSlot, arg2);
+                            this.sprites[i].spriteInstance.setColor(colorSlot, arg2);
                         }
                     }
                 }
@@ -1603,7 +1603,7 @@ class gmVM {
                     const colorValue = this.getVar(arg2) & 0x0F;
                     for (let i = 0; i < 8; i++) {
                         if (this.sprites[i].spriteInstance) {
-                            this.sprites[i].spriteInstance.setSharedColor(colorSlot, colorValue);
+                            this.sprites[i].spriteInstance.setColor(colorSlot, colorValue);
                         }
                     }
                 }
@@ -1949,7 +1949,7 @@ class gmVM {
 
     // === HITBOX METHODS (320×200 COORDINATES) ===
     // All hitboxes are returned in 320×200 screen coordinates.
-    // gmSprite.getHitboxes() expects base position in 320×200 space.
+    // SpriteGroup.getHitboxes() expects base position in 320×200 space.
 
     // Convert GM slot coordinates to 320×200 space
     // Floor values to ensure integer pixel coordinates (positions can be fractional from movement)
@@ -1987,7 +1987,7 @@ class gmVM {
                 const quadIndex = slotIndex - parentIdx;
 
                 // Check if this quad exists in the parent sprite
-                if (quadIndex < parentSlot.spriteInstance.sprite[0].numSprites) {
+                if (quadIndex < parentSlot.spriteInstance.parts.length) {
                     const pos = this._slotTo320(parentSlot);
                     return parentSlot.spriteInstance.getHitboxes(pos.x, pos.y, quadIndex);
                 }
@@ -2026,8 +2026,8 @@ class gmVM {
     // - No scale factor conversions needed!
 
     // Check pixel-perfect collision between two sprites
-    // Uses gmSprite.hasPixelAt() to check individual pixels in overlap region
-    checkPixelOverlap(gmSprite1, gmSprite2, box1, box2, frame1, frame2) {
+    // Uses SpriteGroup.hasPixelAt() to check individual pixels in overlap region
+    checkPixelOverlap(group1, group2, box1, box2, frame1, frame2) {
         // Calculate overlap region (all in 320×200 coordinates)
         // Floor all values to ensure integer pixel coordinates
         const left = Math.floor(Math.max(box1.x, box2.x));
@@ -2056,8 +2056,8 @@ class gmVM {
                 const local2Y = screenY - box2.y;
 
                 // Check if both sprites have non-transparent pixels at this position
-                const hasPixel1 = gmSprite1.hasPixelAt(box1.quadIndex, frame1, local1X, local1Y);
-                const hasPixel2 = gmSprite2.hasPixelAt(box2.quadIndex, frame2, local2X, local2Y);
+                const hasPixel1 = group1.hasPixelAt(box1.partIndex, frame1, local1X, local1Y);
+                const hasPixel2 = group2.hasPixelAt(box2.partIndex, frame2, local2X, local2Y);
 
                 if (hasPixel1 && hasPixel2) {
                     return true;
@@ -2068,14 +2068,14 @@ class gmVM {
         return false;
     }
 
-    // Helper to find the parent sprite and gmSprite for a slot (handles subsprites)
+    // Helper to find the parent sprite and SpriteGroup for a slot (handles subsprites)
     _getSpriteInfo(slotIndex) {
         const slot = this.sprites[slotIndex];
 
         if (slot.spriteInstance) {
             // This is a parent sprite slot - check visibility directly
             if (!slot.visible) return null;
-            return { slot, gmSprite: slot.spriteInstance, parentSlot: slot };
+            return { slot, group: slot.spriteInstance, parentSlot: slot };
         }
 
         // This might be a subsprite slot - find parent
@@ -2087,8 +2087,8 @@ class gmVM {
                 if (!parentSlot.visible) return null;
 
                 const quadIndex = slotIndex - parentIdx;
-                if (quadIndex < parentSlot.spriteInstance.sprite[0].numSprites) {
-                    return { slot, gmSprite: parentSlot.spriteInstance, parentSlot, quadIndex };
+                if (quadIndex < parentSlot.spriteInstance.parts.length) {
+                    return { slot, group: parentSlot.spriteInstance, parentSlot, quadIndex };
                 }
                 break;
             }
@@ -2105,8 +2105,8 @@ class gmVM {
             return false;
         }
 
-        const { gmSprite: gmSprite1, parentSlot: parentSlot1 } = info1;
-        const { gmSprite: gmSprite2, parentSlot: parentSlot2 } = info2;
+        const { group: group1, parentSlot: parentSlot1 } = info1;
+        const { group: group2, parentSlot: parentSlot2 } = info2;
 
         // Get hitboxes (already in 320×200 coordinates)
         const boxes1 = this.getHitboxes(sprite1Index);
@@ -2138,7 +2138,7 @@ class gmVM {
                     const frame2 = parentSlot2.animFrame || 0;
 
                     const pixelOverlap = this.checkPixelOverlap(
-                        gmSprite1, gmSprite2, box1, box2, frame1, frame2
+                        group1, group2, box1, box2, frame1, frame2
                     );
 
                     if (pixelOverlap) {
@@ -2192,8 +2192,8 @@ class gmVM {
         }
         if (!owner || !owner.visible || !owner.spriteInstance) return false;
 
-        const gmSprite = owner.spriteInstance;
-        if (quad >= gmSprite.sprite.length) return false;
+        const group = owner.spriteInstance;
+        if (quad >= group.parts.length) return false;
         const frameIndex = owner.animFrame || 0;
 
         // Get sprite position in GM coordinates
@@ -2205,21 +2205,20 @@ class gmVM {
         if (!scene) return false;
 
         // Get sprite dimensions accounting for doubling
-        const xDouble = gmSprite.sprite[0].xDouble ? 2 : 1;
-        const yDouble = gmSprite.sprite[0].yDouble ? 2 : 1;
+        const xDouble = group.xDouble ? 2 : 1;
+        const yDouble = group.yDouble ? 2 : 1;
         const spriteWidthGm = 12 * xDouble;
         const spriteHeightGm = 21 * yDouble;
 
-        const frame = gmSprite.getFrame(quad, frameIndex);
+        const frame = group.getFrame(quad, frameIndex);
         if (!frame) return false;
 
         // Calculate quad's GM position (subsprite quads carry an offset from the parent)
         let quadGmX = gmX;
         let quadGmY = gmY;
         if (quad > 0) {
-            const spriteData = gmSprite.sprite[quad];
-            quadGmX += spriteData.xPosition;
-            quadGmY += spriteData.yPosition;
+            quadGmX += group.parts[quad].offsetX;
+            quadGmY += group.parts[quad].offsetY;
         }
 
         // Iterate over sprite pixels in GM coordinate space
@@ -2300,7 +2299,7 @@ class gmVM {
 
     updateSpritePositions() {
         // Update sprite positions based on speed and direction
-        // Animation is handled by gmSprite itself
+        // Animation is handled by SpriteGroup itself
         for (let i = 0; i < this.sprites.length; i++) {
             const sprite = this.sprites[i];
 
@@ -2448,10 +2447,10 @@ class gmVM {
         for (let i = this.sprites.length - 1; i >= 0; i--) {
             const slot = this.sprites[i];
             if (slot.visible && slot.spriteInstance) {
-                const gmSpriteObj = slot.spriteInstance;
-                if (gmSpriteObj) {
+                const group = slot.spriteInstance;
+                if (group) {
                     // Ensure animFrame is valid and within bounds for THIS sprite
-                    const numFrames = gmSpriteObj.getNumFrames();
+                    const numFrames = group.getNumFrames();
                     if (typeof slot.animFrame !== 'number' || isNaN(slot.animFrame) ||
                         slot.animFrame < 0 || slot.animFrame >= numFrames) {
                         slot.animFrame = 0;
@@ -2460,7 +2459,7 @@ class gmVM {
                     // Blit sprite to screen's pixel buffer
                     // Pass GM coordinates - blitToBuffer handles coordinate conversion and wrapping
                     const mask = slot.overUnder === 1 ? underMask : null;
-                    gmSpriteObj.blitToBuffer(this.screen.pixels, c64Screen.WIDTH, c64Screen.HEIGHT, slot.x, slot.y, slot.animFrame, slot.skipQuads, mask);
+                    group.blitToBuffer(this.screen.pixels, c64Screen.WIDTH, c64Screen.HEIGHT, slot.x, slot.y, slot.animFrame, slot.skipQuads, mask);
                 }
             }
         }

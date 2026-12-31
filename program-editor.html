@@ -2143,9 +2143,9 @@ function refreshMediaEntry(entry, entryType, fileData, mediaIndex) {
             }
             break;
         case 'sprite': {
-            const newSprite = new gmSprite(fileData);
-            if (entry.sprite && newSprite.sprite.length !== entry.sprite.sprite.length) {
-                console.warn(`Sprite "${entry.name}" quad count changed (${entry.sprite.sprite.length} → ${newSprite.sprite.length}); marker entries may need re-assignment`);
+            const newSprite = new SpriteGroup(fileData);
+            if (entry.sprite && newSprite.parts.length !== entry.sprite.parts.length) {
+                console.warn(`Sprite "${entry.name}" quad count changed (${entry.sprite.parts.length} → ${newSprite.parts.length}); marker entries may need re-assignment`);
             }
             entry.sprite = newSprite;
             entry.spriteFileData = fileData;
@@ -2216,7 +2216,7 @@ function findOrAddToMediaStore(fileName, displayName, argType) {
                 newEntry.scene = new gmScene(fileData);
                 break;
             case 'sprite':
-                newEntry.sprite = new gmSprite(fileData);
+                newEntry.sprite = new SpriteGroup(fileData);
                 newEntry.spriteFileData = fileData;
                 newEntry.quadIndex = 0;  // Main sprite is always quad 0
                 break;
@@ -2256,7 +2256,7 @@ function handleMultiQuadSprite(instr, mediaIndex, lineIndex) {
     if (!entry) return;
 
     const sprite = entry.sprite;
-    const numQuads = (sprite && sprite.sprite) ? sprite.sprite.length : 1;
+    const numQuads = sprite ? sprite.parts.length : 1;
 
     const opDef = gmOpcodes[instr.opcode];
     if (!opDef || !opDef.args) return;
@@ -2278,9 +2278,9 @@ function handleMultiQuadSprite(instr, mediaIndex, lineIndex) {
     //   1. DISK-LOADED (here): .SPR file already contiguous, just parse and create markers
     //   2. PRG-LOADED (gmParser.js): Must concatenate from separate entries first
     //
-    // Both normalize to the same structure - ONE gmSprite, empty markers
+    // Both normalize to the same structure - ONE SpriteGroup, empty markers
     // (markers are identified by quadIndex > 0):
-    //   mediaStore[mainIdx]: { sprite: gmSprite, quadIndex: 0 }  // Main entry
+    //   mediaStore[mainIdx]: { sprite: SpriteGroup, quadIndex: 0 }  // Main entry
     //   mediaStore[subIdx1]: { sprite: null, quadIndex: 1 }      // Empty marker
     //   mediaStore[subIdx2]: { sprite: null, quadIndex: 2 }      // Empty marker
     //   mediaStore[subIdx3]: { sprite: null, quadIndex: 3 }      // Empty marker
@@ -4868,7 +4868,7 @@ function restoreEditedProgram(data) {
                 if (entry.spriteFileData) {
                     const fileData = new Uint8Array(entry.spriteFileData);
                     restored.spriteFileData = fileData;
-                    restored.sprite = new gmSprite(fileData);
+                    restored.sprite = new SpriteGroup(fileData);
                 }
                 if (entry.soundFileData) {
                     restored.soundFileData = new Uint8Array(entry.soundFileData);

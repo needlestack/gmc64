@@ -1,26 +1,25 @@
 {
-  "sizeInBytes": 832,
-  "_bgColor": 14,
-  "_gmColor1": 5,
-  "_gmColor2": 7,
-  "_gmColor3": 1,
-  "quads": [
+  "name": "new   ",
+  "x": 100,
+  "y": 100,
+  "header": {
+    "isMultiColor": true,
+    "xDouble": false,
+    "yDouble": false,
+    "numFrames": 6,
+    "colors": [
+      14,
+      5,
+      7,
+      1
+    ]
+  },
+  "parts": [
     {
-      "quadIndex": 0,
-      "spriteName": "new   ",
-      "isMultiColor": true,
-      "numFrames": 6,
-      "totalFrames": 6,
-      "numSprites": 2,
-      "xDouble": false,
-      "yDouble": false,
-      "xPosition": 100,
-      "yPosition": 100,
-      "spriteNum": 1,
-      "_bgColor": 14,
-      "_gmColor1": 5,
-      "_gmColor2": 7,
-      "_gmColor3": 1,
+      "name": "new   ",
+      "offsetX": 0,
+      "offsetY": 0,
+      "recordSize": 416,
       "imageData": [
         "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAgAoAoAA==",
         "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAgAoAoACqAALrgAA==",
@@ -31,21 +30,10 @@
       ]
     },
     {
-      "quadIndex": 1,
-      "spriteName": "2    ",
-      "isMultiColor": true,
-      "numFrames": 6,
-      "totalFrames": 6,
-      "numSprites": 2,
-      "xDouble": false,
-      "yDouble": false,
-      "xPosition": 12,
-      "yPosition": 0,
-      "spriteNum": 2,
-      "_bgColor": 14,
-      "_gmColor1": 5,
-      "_gmColor2": 7,
-      "_gmColor3": 1,
+      "name": "-2    ",
+      "offsetX": 12,
+      "offsetY": 0,
+      "recordSize": 416,
       "imageData": [
         "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACgoAAggAAA==",
         "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACgoAAggAA6wACqoAAA==",

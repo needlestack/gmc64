@@ -30,10 +30,10 @@
 //   Count byte 0x00 = repeat 1 time, 0xFF = repeat 256 times
 //
 // === 320×200 COORDINATE SYSTEM ===
-// Like gmSprite, we work at the C64's true 320×200 resolution:
+// Like SpriteGroup, we work at the C64's true 320×200 resolution:
 //   - Scene pixels are 160×200 "fat pixels" (multicolor mode)
 //   - Each fat pixel becomes a 2×1 block in 320×200 space
-//   - This matches how gmSprite renders multicolor sprites
+//   - This matches how SpriteGroup renders multicolor sprites
 //   - All coordinates align - no more scaling confusion
 //
 // === INDEXED PIXEL BUFFER ===
@@ -113,7 +113,7 @@ class gmScene {
         return this.pixelBuffer;
     }
 
-    // Build a priority mask in the shape gmSprite.blitToBuffer expects.
+    // Build a priority mask in the shape SpriteGroup.blitToBuffer expects.
     // skipIndices is a Set of palette indices (0-3) that should hide a
     // sprite drawn with this mask — the caller picks which ones based on
     // the platform semantic they're modelling (e.g. C64 VIC sprite-priority

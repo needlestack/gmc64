@@ -1,5 +1,5 @@
 /**
- * Golden file generator for gmSprite tests
+ * Golden file generator for SpriteGroup tests
  *
  * Loads sprites from test disk and saves their parsed structure as golden reference files.
  *
@@ -18,15 +18,15 @@ await import('../js/c64lib.js');
 await import('../js/d64lib.js');
 await import('../js/gmSprite.js');
 
-const { D64, gmSprite } = globalThis;
+const { D64, SpriteGroup } = globalThis;
 
 const GOLDEN_DIR = join(__dirname, 'golden');
 const DISKS_DIR = join(__dirname, 'disks');
 
 // Test sprites from the IP-clean fixture disk.
 const TEST_SPRITES = [
-    { name: 'PLAYER/SPR', desc: 'single-quad multicolor (8 frames)' },
-    { name: 'ALIENS/SPR', desc: '2-quad multicolor (6 frames per quad)' }
+    { name: 'PLAYER/SPR', desc: 'single-part multicolor (8 frames)' },
+    { name: 'ALIENS/SPR', desc: '2-part multicolor (6 frames per part)' }
 ];
 
 // Ensure golden directory exists
@@ -49,39 +49,21 @@ for (const spriteInfo of TEST_SPRITES) {
     console.log(`  File size: ${fileData.length} bytes`);
 
     // Parse the sprite
-    const sprite = new gmSprite(fileData);
+    const sprite = new SpriteGroup(fileData);
 
     // Create a serializable representation of the sprite
     // (excluding rendered frames which are derived data)
     const goldenData = {
-        // Top-level properties
-        sizeInBytes: sprite.sizeInBytes,
-        _bgColor: sprite._bgColor,
-        _gmColor1: sprite._gmColor1,
-        _gmColor2: sprite._gmColor2,
-        _gmColor3: sprite._gmColor3,
-
-        // Quads array (the main sprite structure)
-        quads: sprite.sprite.map((quad, index) => ({
-            quadIndex: index,
-            spriteName: quad.spriteName,
-            isMultiColor: quad.isMultiColor,
-            numFrames: quad.numFrames,
-            totalFrames: quad.totalFrames,
-            numSprites: quad.numSprites,
-            xDouble: quad.xDouble,
-            yDouble: quad.yDouble,
-            xPosition: quad.xPosition,
-            yPosition: quad.yPosition,
-            spriteNum: quad.spriteNum,
-            _bgColor: quad._bgColor,
-            _gmColor1: quad._gmColor1,
-            _gmColor2: quad._gmColor2,
-            _gmColor3: quad._gmColor3,
-            // Store imageData as base64 for each frame
-            imageData: quad.imageData.map(frame =>
-                Buffer.from(frame).toString('base64')
-            )
+        name: sprite.name,
+        x: sprite.x,
+        y: sprite.y,
+        header: sprite.header,
+        parts: sprite.parts.map(part => ({
+            name: part.name,
+            offsetX: part.offsetX,
+            offsetY: part.offsetY,
+            recordSize: part.recordSize,
+            imageData: part.imageData.map(frame => Buffer.from(frame).toString('base64'))
         }))
     };
 
@@ -91,13 +73,9 @@ for (const spriteInfo of TEST_SPRITES) {
     writeFileSync(goldenPath, JSON.stringify(goldenData, null, 2));
 
     // Log summary
-    console.log(`  Quads: ${sprite.sprite.length}`);
-    for (let q = 0; q < sprite.sprite.length; q++) {
-        const quad = sprite.sprite[q];
-        console.log(`    [${q}] ${quad.spriteName}: ${quad.numFrames} frames, ` +
-            `${quad.isMultiColor ? 'multicolor' : 'hi-res'}, ` +
-            `${quad.xDouble ? '2x' : '1x'}W ${quad.yDouble ? '2x' : '1x'}H`);
-    }
+    const { header } = sprite;
+    console.log(`  ${sprite.parts.length} parts, ${header.numFrames} frames, ${header.isMultiColor ? 'multicolor' : 'hi-res'}, ` +
+        `${header.xDouble ? '2x' : '1x'}W ${header.yDouble ? '2x' : '1x'}H`);
     console.log(`  Saved: ${goldenPath}`);
 }
 

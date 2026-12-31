@@ -25,7 +25,7 @@ await import(`${ROOT}/js/gmSound.js`);
 await import(`${ROOT}/js/gmOpcodes.js`);
 await import(`${ROOT}/js/gmParser.js`);
 
-const { D64, gmSprite, gmScene, gmSound, serializeProgram } = globalThis;
+const { D64, SpriteGroup, gmScene, gmSound, serializeProgram } = globalThis;
 
 // =============================================================================
 // SPRITE HELPERS
@@ -116,7 +116,7 @@ const heroFrame1 = frame([  // walk cycle: pupils shifted, one foot lifted
     row(_,_,_,_,_,_,_,_,_,_,_,_),
 ]);
 
-const hero = gmSprite.createBlank({
+const hero = SpriteGroup.createBlank({
     name: 'HERO',
     isMultiColor: true,
     numFrames: 2,
@@ -186,7 +186,7 @@ const balloonFrame1 = frame([  // bob up: shifted 1 row higher
     row(_,_,_,_,_,_,c,_,_,_,_,_),
 ]);
 
-const balloon = gmSprite.createBlank({
+const balloon = SpriteGroup.createBlank({
     name: 'BALOON',
     isMultiColor: true,
     numFrames: 2,
@@ -268,7 +268,7 @@ function rowsToFrame(rows) { return frame(rows.map(r => row(...r))); }
 
 // Three pair variants, two frames each. xDouble = true → renders 48 px wide.
 function buildPairSprite(name, leftAlive, rightAlive) {
-    const sprite = gmSprite.createBlank({
+    const sprite = SpriteGroup.createBlank({
         name,
         isMultiColor: true,
         numFrames: 2,
@@ -296,9 +296,9 @@ const pairRightData = buildPairSprite('RIGHT', false, true);
 
 // Pair sprite instances (needed for mediaStore — but only the BOTH variant
 // is actually loaded at startup; LEFT/RIGHT are sprite-asset swaps mid-game).
-const pairBoth  = new gmSprite(pairBothData);
-const pairLeft  = new gmSprite(pairLeftData);
-const pairRight = new gmSprite(pairRightData);
+const pairBoth  = new SpriteGroup(pairBothData);
+const pairLeft  = new SpriteGroup(pairLeftData);
+const pairRight = new SpriteGroup(pairRightData);
 
 // --- Player SHIP — wedge with cockpit details ---
 const shipFrame = frame([
@@ -324,7 +324,7 @@ const shipFrame = frame([
     row(_,_,_,_,_,_,_,_,_,_,_,_),
     row(_,_,_,_,_,_,_,_,_,_,_,_),
 ]);
-const ship = gmSprite.createBlank({
+const ship = SpriteGroup.createBlank({
     name: 'SHIP',
     isMultiColor: true,
     numFrames: 1,
@@ -366,7 +366,7 @@ function bulletFrame() {
     ]);
 }
 function makeBullet(name, color) {
-    const s = gmSprite.createBlank({
+    const s = SpriteGroup.createBlank({
         name, isMultiColor: true, numFrames: 1,
         bgColor: 0, gmColor1: 1, gmColor2: color, gmColor3: 1,
         xPosition: 0, yPosition: 0,
@@ -1028,8 +1028,8 @@ const mediaStore = [
 const aliensMediaStore = [
     null,
     { name: 'SHIP',  type: 'sprite', sprite: ship,      spriteFileData: shipData,      quadIndex: 0 },
-    { name: 'PBULL', type: 'sprite', sprite: new gmSprite(pbullData), spriteFileData: pbullData, quadIndex: 0 },
-    { name: 'EBULL', type: 'sprite', sprite: new gmSprite(ebullData), spriteFileData: ebullData, quadIndex: 0 },
+    { name: 'PBULL', type: 'sprite', sprite: new SpriteGroup(pbullData), spriteFileData: pbullData, quadIndex: 0 },
+    { name: 'EBULL', type: 'sprite', sprite: new SpriteGroup(ebullData), spriteFileData: ebullData, quadIndex: 0 },
     { name: 'PAIR',  type: 'sprite', sprite: pairBoth,  spriteFileData: pairBothData,  quadIndex: 0 },
     { name: 'LEFT',  type: 'sprite', sprite: pairLeft,  spriteFileData: pairLeftData,  quadIndex: 0 },
     { name: 'RIGHT', type: 'sprite', sprite: pairRight, spriteFileData: pairRightData, quadIndex: 0 },

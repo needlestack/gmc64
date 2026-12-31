@@ -91,9 +91,9 @@ const index = {};
 const imageNames = new Map([[Array(63).fill(0).join(), 'empty']]);
 for (const [name, b64] of Object.entries(golden.sprites)) {
     const bytes = new Uint8Array(Buffer.from(b64, 'base64'));
-    const sprite = new gm.gmSprite(bytes);
+    const sprite = new gm.SpriteGroup(bytes);
     const mainIndex = mediaStore.length;
-    sprite.sprite.forEach((part, p) => {
+    sprite.parts.forEach((part, p) => {
         index[p ? name + (p + 1) : name] = mediaStore.length;
         mediaStore.push(p === 0
             ? { name: name.padEnd(6), type: 'sprite', sprite, spriteFileData: bytes, quadIndex: 0 }
@@ -115,18 +115,17 @@ function hardwareSprites(vm) {
         const slot = vm.sprites[i];
         const sprite = slot.spriteInstance;
         if (!slot.visible || !sprite) continue;
-        sprite.sprite.forEach((part, p) => {
+        sprite.parts.forEach((part, p) => {
             if (slot.skipQuads?.has(p) || i + p > 7) return;
             const data = part.imageData[slot.animFrame % part.imageData.length];
             const img = imageNames.get(Array.from(data.slice(0, 63)).join());
             if (img === 'empty') return;
-            const main = sprite.sprite[0];
             out[i + p] = {
                 img,
-                x: Math.round((slot.x + (p ? part.xPosition : 0)) * 2) & 511,
-                y: Math.round(slot.y + (p ? part.yPosition : 0)) & 255,
+                x: Math.round((slot.x + part.offsetX) * 2) & 511,
+                y: Math.round(slot.y + part.offsetY) & 255,
                 col: sprite.getColor(1),
-                mc: +!!main.isMultiColor, xx: +!!main.xDouble, yy: +!!main.yDouble,
+                mc: +sprite.isMultiColor, xx: +sprite.xDouble, yy: +sprite.yDouble,
                 under: slot.overUnder,
                 also: out[i + p] !== null,
             };

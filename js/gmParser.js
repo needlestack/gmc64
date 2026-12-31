@@ -8,10 +8,10 @@
 // === MEDIA STORE AND SPRITE INSTANCES ===
 // The media store (JS array) holds parsed sprite/scene data along with raw file bytes.
 // For sprites, we store BOTH:
-//   - sprite: A pre-parsed gmSprite instance (used for data comparison)
+//   - sprite: A pre-parsed SpriteGroup instance (used for data comparison)
 //   - spriteFileData: Raw bytes (used to create new instances per slot)
 //
-// Why store both? The runtime creates a NEW gmSprite instance for each sprite
+// Why store both? The runtime creates a NEW SpriteGroup instance for each sprite
 // slot assignment ("sprite X is name"). This allows each slot to have independent
 // colors, matching real C64 hardware behavior. The raw spriteFileData enables
 // this on-demand instantiation without re-parsing from scratch.
@@ -24,17 +24,17 @@
 //
 //   1. DISK-LOADED (program-editor.html): User picks .SPR file from disk
 //      - .SPR files are already contiguous (all quads in one file)
-//      - Just pass entire file to gmSprite, create empty markers
+//      - Just pass entire file to SpriteGroup, create empty markers
 //
 //   2. PRG-LOADED (this file): Parsing embedded sprite data from binary data page
 //      - PRG files store each quad as a SEPARATE binary entry
 //      - Must concatenate data from consecutive entries before parsing
-//      - Then create gmSprite from concatenated buffer, mark indices as empty
+//      - Then create SpriteGroup from concatenated buffer, mark indices as empty
 //
 // The code is intentionally NOT deduplicated - input formats are fundamentally different.
 //
 // NORMALIZED STRUCTURE (same for both entry points):
-//   mediaStore[N]:   { sprite: gmSprite, quadIndex: 0 }              // MAIN - has all quads
+//   mediaStore[N]:   { sprite: SpriteGroup, quadIndex: 0 }              // MAIN - has all quads
 //   mediaStore[N+1]: { sprite: null, quadIndex: 1 }  // EMPTY marker
 //   mediaStore[N+2]: { sprite: null, quadIndex: 2 }  // EMPTY marker
 //   mediaStore[N+3]: { sprite: null, quadIndex: 3 }  // EMPTY marker
@@ -46,17 +46,17 @@
 // PRG PARSING FLOW (this file):
 //   1. Peek at header byte 14 to get numSprites
 //   2. If numSprites > 1, collect data from consecutive pointer table entries
-//   3. Concatenate into one buffer, pass to new gmSprite()
+//   3. Concatenate into one buffer, pass to new SpriteGroup()
 //   4. Mark subsprite indices so they become empty markers when encountered
 //
-// SERIALIZING: Extract each quad from main's gmSprite, write to marker pointers.
+// SERIALIZING: Extract each quad from main's SpriteGroup, write to marker pointers.
 //
 // See CLAUDE.md "Multi-Part Sprites" section for full documentation.
 //
 // Dependencies (must be loaded before this file):
 // - c64lib.js (decodeString)
 // - gmOpcodes.js (gmOpcodes, formatInstruction, c64ColorNames)
-// - gmSprite.js (gmSprite class)
+// - gmSprite.js (SpriteGroup and Sprite classes)
 // - gmScene.js (gmScene class)
 // - d64lib.js (loadFileByName for scene files)
 //
@@ -321,7 +321,7 @@ function parseProgramData(fileData) {
 
         const dataStart = pointerInfo.ptr;
         // Each entry declares its own size at header bytes 15-16 (32 + totalFrames * 64), the
-        // same field gmSprite reads totalFrames from. Trust it over the gap to the next pointer
+        // same field SpriteGroup reads totalFrames from. Trust it over the gap to the next pointer
         // entry: print strings and comments live in the data section too but have no pointer
         // entry, so the gap can include them. Composed multi-quad sprites expect each quad's
         // subheader to follow the previous quad's frames directly -- the gap let TGAH's heroe1
@@ -411,7 +411,7 @@ function parseProgramData(fileData) {
         const subIndices = spritePairings[idx] || [];
 
         if (subIndices.length > 0) {
-            // Multi-part sprite: compose main + subs into one gmSprite
+            // Multi-part sprite: compose main + subs into one SpriteGroup
 
             // Sort subsprites by their quad index (spriteNum) to ensure correct order
             const sortedSubIndices = [...subIndices].sort((a, b) => {
@@ -421,7 +421,7 @@ function parseProgramData(fileData) {
             });
 
             const chunks = [];
-            // Main sprite: include 5-byte prefix to simulate magic header for gmSprite
+            // Main sprite: include 5-byte prefix to simulate magic header for SpriteGroup
             chunks.push(fileData.slice(data.dataStart - 5, data.dataStart + data.size));
 
             for (const subIdx of sortedSubIndices) {
@@ -441,7 +441,7 @@ function parseProgramData(fileData) {
                 offset += chunk.length;
             }
 
-            // Create gmSprite and add to mediaStore.
+            // Create SpriteGroup and add to mediaStore.
             //
             // INVARIANT: entry.name is always exactly 6 chars (space-padded
             // GM convention). decodeString reads exactly 6 bytes; we keep it
@@ -450,7 +450,7 @@ function parseProgramData(fileData) {
             // The only places that should trim are display contexts where
             // trailing whitespace genuinely matters visually (the editor's
             // UI handles this internally; most monospace renders are fine).
-            const spriteInstance = new gmSprite(spriteFileData);
+            const spriteInstance = new SpriteGroup(spriteFileData);
             const mediaIdx = nextMediaIndex++;
             mediaStore[mediaIdx] = {
                 name: data.name,
@@ -482,7 +482,7 @@ function parseProgramData(fileData) {
         } else {
             // Single sprite (no subsprites)
             const spriteFileData = fileData.slice(data.dataStart - 5, data.dataStart + data.size);
-            const spriteInstance = new gmSprite(spriteFileData);
+            const spriteInstance = new SpriteGroup(spriteFileData);
             const mediaIdx = nextMediaIndex++;
             mediaStore[mediaIdx] = {
                 name: data.name,
@@ -975,7 +975,7 @@ function buildAST(programData) {
 //
 // serializeProgram() builds a PRG file from the two sources of truth:
 //   1. AST (instructions) - the editable instruction list
-//   2. Media Store (programData.mediaStore) - JS objects: gmSprite, gmSound, etc.
+//   2. Media Store (programData.mediaStore) - JS objects: SpriteGroup, gmSound, etc.
 //
 // 8-PHASE PROCESS (see CLAUDE.md "Serialization Architecture"):
 //   Phase 1: Walk AST to collect referenced media indices
@@ -1105,8 +1105,8 @@ function serializeProgram(programData, originalFileData = null) {
                 // which follow consecutively after the main sprite
                 if (opcode === 0x27) {
                     const entry = mediaStore[mediaIdx];
-                    if (entry && entry.sprite && entry.sprite.sprite) {
-                        const numQuads = entry.sprite.sprite[0]?.numSprites || 1;
+                    if (entry && entry.sprite) {
+                        const numQuads = entry.sprite.parts.length;
                         for (let q = 1; q < numQuads; q++) {
                             referencedMediaIndices.add(mediaIdx + q);
                         }
@@ -1213,7 +1213,7 @@ function serializeProgram(programData, originalFileData = null) {
         const newIdx = indexRemap[oldIdx];
 
         // Skip subsprite marker entries - their data is written when processing
-        // the main sprite entry. Multi-part sprites always have ONE gmSprite
+        // the main sprite entry. Multi-part sprites always have ONE SpriteGroup
         // object in the main entry, with marker entries for subsprites.
         if (entry.type === 'sprite' && isMarkerEntry(entry)) {
             continue;
@@ -1251,7 +1251,7 @@ function serializeProgram(programData, originalFileData = null) {
         // data. Size calculation varies by type:
         //
         // - Sprites: For multi-quad sprites, we write all quads and set up pointers
-        //            for the marker entries. Single-quad uses quadSizeInBytes(0).
+        //            for the marker entries. See Sprite.recordSize.
         // - Sounds: HEADER_SIZE + frameCount * FRAME_SIZE - 5 (13 + 16*frames)
         // - Songs: Must parse to find end (FF marker) - variable length
         let rawData = null;
@@ -1260,22 +1260,16 @@ function serializeProgram(programData, originalFileData = null) {
         if (entry.type === 'sprite' && entry.spriteFileData && entry.sprite) {
             rawData = entry.spriteFileData;
 
-            // Main sprite: write main header + quad 0 frames
-            dataSize = entry.sprite.quadSizeInBytes(0);
+            // Main sprite: its own record (header + frames), not the other parts'
+            dataSize = entry.sprite.parts[0].recordSize;
 
             // Check if this is a multi-part sprite
-            const numQuads = entry.sprite.sprite[0]?.numSprites || 1;
+            const numQuads = entry.sprite.parts.length;
 
             if (numQuads > 1) {
                 // Multi-part sprite: write main sprite data first (quad 0)
-                // Note: quadSizeInBytes uses HEADER_DATA_SIZE=37 (.SPR format), but
-                // PRG-loaded data uses data page format with 32-byte header.
-                // Correct size: 32 + frames*64 (not 37 + frames*64)
-                const DATA_PAGE_HEADER_SIZE = 32;  // 6-byte name + 26-byte header
-                const quad0Frames = entry.sprite.sprite[0]?.totalFrames || 1;
-                const mainDataSize = DATA_PAGE_HEADER_SIZE + (quad0Frames * gmSprite.SPRITE_DATA_SIZE);
                 const mainStart = dataSection.length;
-                const mainEndOffset = 5 + mainDataSize;
+                const mainEndOffset = 5 + dataSize;
                 for (let i = 5; i < mainEndOffset && i < rawData.length; i++) {
                     dataSection.push(rawData[i]);
                 }
@@ -1290,7 +1284,7 @@ function serializeProgram(programData, originalFileData = null) {
                     dataSection[mainStart + i] = mainNameBytes[i];
                 }
 
-                // Now decompose the gmSprite and write each additional quad as a
+                // Now decompose the SpriteGroup and write each additional quad as a
                 // separate data page entry. Markers are at consecutive indices after
                 // the main entry (both disk-loaded and PRG-loaded guarantee this).
                 const mainSprite = entry.sprite;
@@ -1299,7 +1293,7 @@ function serializeProgram(programData, originalFileData = null) {
                 // When parsed from PRG, spriteFileData contains data page format:
                 // [5 fake bytes][32-byte data page entry][quad0 frames][32-byte subsprite entry][quad1 frames]...
                 // We already wrote the main sprite, so start after it
-                let fileOffset = 5 + mainDataSize;  // After fake magic + main data page entry
+                let fileOffset = 5 + dataSize;  // After fake magic + main data page entry
 
                 for (let q = 1; q < numQuads; q++) {
                     // Marker should be at the next consecutive media store index
@@ -1319,8 +1313,7 @@ function serializeProgram(programData, originalFileData = null) {
                     compactPointers[newMarkerIdx] = subheaderStart;
 
                     // Write subheader + frames for this quad
-                    const qFrames = mainSprite.sprite[q]?.totalFrames || quad0Frames;
-                    const subDataSize = gmSprite.SUBHEADER_DATA_SIZE + (qFrames * gmSprite.SPRITE_DATA_SIZE);
+                    const subDataSize = mainSprite.parts[q].recordSize;
 
                     for (let i = 0; i < subDataSize && (fileOffset + i) < rawData.length; i++) {
                         dataSection.push(rawData[fileOffset + i]);
@@ -1670,7 +1663,7 @@ function programToFiles(programData, programName, originalFileData = null) {
                 add(entry.name, 'PIC', 'scene', () => entry.scene.save());
             }
         } else if (entry.type === 'sprite') {
-            // Quad markers (quadIndex > 0) have no data: the main entry's gmSprite holds every
+            // Quad markers (quadIndex > 0) have no data: the main entry's SpriteGroup holds every
             // quad and serializes them into one .SPR, as GameMaker stores multi-part sprites.
             if (entry.sprite && !(entry.quadIndex > 0)) {
                 add(entry.name, 'SPR', 'sprite', () => entry.sprite.serialize());

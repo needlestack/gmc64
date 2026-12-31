@@ -1,7 +1,7 @@
 // tools/disk-sheets.mjs
 //
 // Contact sheets for a disk's listing card: one PNG of its scenes and one of its sprites,
-// drawn with gmc64's own gmScene / gmSprite (via node-bootstrap), at the same 800×668
+// drawn with gmc64's own gmScene / SpriteGroup (via node-bootstrap), at the same 800×668
 // (6:5) size as the program posters, so the card's picture can flip between posters and
 // sheets without changing shape. The disk page draws these live; the listing can't
 // afford to load every disk, hence pictures made ahead of time.
@@ -94,7 +94,7 @@ function sceneSheet(scenes) {
 }
 
 // Frame 0 of a sprite, cropped to its pixels. GM (12,50) is buffer (0,0); drawing at an
-// offset and cropping avoids re-deriving gmSprite's quad layout (as disk.html does).
+// offset and cropping avoids re-deriving SpriteGroup's part layout (as disk.html does).
 function spriteImage(sp) {
     const bw = 320, bh = 200, buf = new Uint8ClampedArray(bw * bh * 4);
     sp.blitToBuffer(buf, bw, bh, 12 + 60, 50 + 60, 0);
@@ -132,7 +132,7 @@ function spriteSheet(sprites) {
 
 export async function renderSheets(d64Bytes) {
     const { D64 } = await bootstrap();
-    const { gmScene, gmSprite, c64Palette } = globalThis;
+    const { gmScene, SpriteGroup, c64Palette } = globalThis;
     const disk = new D64(D64.normalizeImage(d64Bytes) || d64Bytes);
     const scenes = [], sprites = [];
     for (const f of disk.getDirectory()) {
@@ -147,7 +147,7 @@ export async function renderSheets(d64Bytes) {
                 new gmScene(bytes).blitToBuffer(rgba, 320, 200);
                 scenes.push(rgba);
             } else {
-                const sp = new gmSprite(bytes);
+                const sp = new SpriteGroup(bytes);
                 sprites.push({ img: spriteImage(sp), bg: c64Palette[sp.getColor(0)] });
             }
         } catch { /* unreadable file: left off the sheet, as the disk page shows it */ }

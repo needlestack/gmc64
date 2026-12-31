@@ -37,7 +37,7 @@ await import('../js/gmParser.js');
 const { D64 } = globalThis;
 const { decodeString, encodeString, c64ColorNames, encodeChar } = globalThis;
 const { gmOpcodes, formatInstruction } = globalThis;
-const { gmSprite, gmScene, gmSound, gmMusic } = globalThis;
+const { SpriteGroup, gmScene, gmSound, gmMusic } = globalThis;
 const { parseProgramData, serializeProgram, buildAST, isMarkerEntry } = globalThis;
 
 const GOLDEN_DIR = join(__dirname, 'golden');
@@ -175,13 +175,12 @@ describe('gmParser - parsing from disk', () => {
         // without an explicit assertion here.
         test('SAUCER parses as a 4-quad sprite with magnification on', () => {
             const saucer = programData.mediaStore.find(e =>
-                e?.sprite?.sprite?.[0]?.numSprites === 4);
+                e?.sprite?.parts.length === 4);
             expect(saucer).toBeDefined();
             expect(saucer.name.toLowerCase().trim()).toBe('saucer');
-            expect(saucer.sprite.sprite.length).toBe(4);
-            const quad0 = saucer.sprite.sprite[0];
-            expect(quad0.xDouble).toBe(true);
-            expect(quad0.yDouble).toBe(true);
+            expect(saucer.sprite.parts.length).toBe(4);
+            expect(saucer.sprite.xDouble).toBe(true);
+            expect(saucer.sprite.yDouble).toBe(true);
         });
 
         // Per-slot color path: GMC64I assigns BALOON/BFLY (and other
@@ -202,8 +201,8 @@ describe('gmParser - parsing from disk', () => {
                 e?.sprite && e.name.trim().toLowerCase() === 'ebull');
             expect(pbull).toBeDefined();
             expect(ebull).toBeDefined();
-            expect(pbull.sprite.sprite[0].isMultiColor).toBe(false);
-            expect(ebull.sprite.sprite[0].isMultiColor).toBe(false);
+            expect(pbull.sprite.isMultiColor).toBe(false);
+            expect(ebull.sprite.isMultiColor).toBe(false);
         });
 
         test('AST contains per-slot sprite-color assignments with distinct values', () => {
@@ -528,12 +527,12 @@ describe('gmParser - print text stored between the pieces of a multi-part sprite
 
         const saucerIn = (pd) => pd.mediaStore.find(m => m && m.sprite && m.name.toUpperCase() === 'SAUCER');
         const a = saucerIn(want), b = saucerIn(got);
-        expect(b.sprite.sprite.length).toBe(4);
+        expect(b.sprite.parts.length).toBe(4);
         // From byte 5: the first 5 bytes are just whatever precedes the sprite in the file
         expect(Array.from(b.spriteFileData.slice(5))).toEqual(Array.from(a.spriteFileData.slice(5)));
         for (let q = 0; q < 4; q++) {
-            expect([b.sprite.sprite[q].xPosition, b.sprite.sprite[q].yPosition])
-                .toEqual([a.sprite.sprite[q].xPosition, a.sprite.sprite[q].yPosition]);
+            expect([b.sprite.parts[q].offsetX, b.sprite.parts[q].offsetY])
+                .toEqual([a.sprite.parts[q].offsetX, a.sprite.parts[q].offsetY]);
             expect(b.sprite.getFrame(q, 0)).toEqual(a.sprite.getFrame(q, 0));
         }
     });

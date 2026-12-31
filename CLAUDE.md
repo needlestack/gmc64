@@ -28,7 +28,7 @@ This document is the internal engineering reference — architecture, file forma
 ├── js/
 │   ├── gmRuntime.js     VM execution, sprites, collision
 │   ├── gmParser.js      Bytecode → AST parsing
-│   ├── gmSprite.js      Sprite parsing/rendering
+│   ├── gmSprite.js      Sprites: SpriteGroup (a .SPR file) and Sprite (one hardware sprite)
 │   ├── gmScene.js       Scene parsing (indexed pixel buffer)
 │   ├── gmSound.js       Sound effects (Web Audio + SID emulation)
 │   ├── gmMusic.js       Music playback (3-channel)
@@ -63,7 +63,7 @@ This document is the internal engineering reference — architecture, file forma
 
 **AST execution with parent pointers:** Programs parsed into tree with `.parent` and `.parentIndex`. Jumps can target any label. No execution stack needed.
 
-**Per-slot sprite instances:** 8 sprite slots, each gets own gmSprite instance. Critical for games where same sprite appears in multiple slots with different colors.
+**Per-slot sprite instances:** 8 sprite slots, each gets own SpriteGroup instance. Critical for games where same sprite appears in multiple slots with different colors.
 
 **Lazy palette resolution:** Sprites/scenes store C64 color indices (0-15), not RGB. Resolved at render time. Color changes just set dirty flag.
 
@@ -96,7 +96,7 @@ This document is the internal engineering reference — architecture, file forma
 The editor maintains two sources of truth for program state:
 
 1. **AST** (`currentProgramData.instructions`) - The instruction list, editable by the user
-2. **Media Store** (`currentProgramData.mediaStore`) - JS array of media objects (gmSprite, gmSound, gmScene, gmMusic)
+2. **Media Store** (`currentProgramData.mediaStore`) - JS array of media objects (SpriteGroup, gmSound, gmScene, gmMusic)
 
 **IMPORTANT:** The JS property is `mediaStore`, NOT to be confused with "data page" which refers to raw binary data in PRG files. The mediaStore is a collection of JS objects, NOT raw binary data.
 
@@ -104,7 +104,7 @@ The editor maintains two sources of truth for program state:
 
 ```javascript
 mediaStore[0] = null;  // Index 0 unused
-mediaStore[1] = { name: "PLAYER", type: "sprite", sprite: gmSprite, spriteFileData: Uint8Array, ... }
+mediaStore[1] = { name: "PLAYER", type: "sprite", sprite: SpriteGroup, spriteFileData: Uint8Array, ... }
 mediaStore[2] = { name: "BOOM",   type: "sound", soundFileData: Uint8Array, ... }
 mediaStore[3] = { name: "THEME",  type: "song",  songFileData: Uint8Array, ... }
 // etc.
@@ -182,16 +182,20 @@ The address is calculated from the instruction's position in the bytecode.
 - Pitch: 0x26 = A440, +1 = semitone up
 
 ### .SPR (Sprites)
-- 37-byte header with position, colors, flags, frame count
+- 5-byte signature, then one record per part (1-4): a 32-byte header and its frames.
+  Byte-by-byte layout at the top of `js/gmSprite.js`. Offsets below are within a record.
+- `SpriteGroup` is the whole file; `Sprite` is one hardware sprite's worth. Mode, size,
+  colours and animation length are the same in every part's header, so they're stored once
+  (`group.header`, shared by the parts) and written into each on save.
 - Each frame: 63 real bytes (24×21 pixels) + 1 padding byte = 64, **the last frame
   included**. GM sometimes stores a non-zero padding byte (e.g. `08` in BOAT01/SPR);
   it's never rendered (only indices 0–62 are pixels) but must round-trip.
-  `gmSprite._frameHasData` scans all 64 bytes, so it is NOT a "visibly blank" test;
+  `Sprite.framesToSave` scans all 64 bytes, so it is NOT a "visibly blank" test;
   check bytes 0–62 for that.
-- Bytes 12/13 (shared colours) are stored in hi-res sprites too; keep them.
-- Byte 26: only bit 4 (main x > 255) is understood; the other bits look like a VIC
+- Bytes 7/8 (shared colours) are stored in hi-res sprites too; keep them.
+- Byte 21 (first part): only bit 4 (main x > 255) is understood; the other bits look like a VIC
   x-MSB snapshot from GM's editor and are preserved verbatim from the parsed file.
-- Subheader absolute x (byte 19) = main x + offset × 2 in BOTH modes.
+- Absolute x of the other parts (byte 19) = main x + offset × 2 in BOTH modes.
 - Multicolor: 12 fat pixels wide, hi-res: 24 thin pixels
 
 ### .PIC (Scenes)
@@ -293,16 +297,16 @@ zeroed, the runtime region is verified empty.
 
 ### PRG Multi-Part Sprite Parsing (CRITICAL)
 
-**ARCHITECTURAL RULE: Multi-part sprites are ALWAYS a single gmSprite object.**
+**ARCHITECTURAL RULE: Multi-part sprites are ALWAYS a single SpriteGroup object.**
 
-A multi-part sprite (1-4 quads) must be composed into ONE gmSprite instance with all quads in its internal array. Never treat quads as separate sprite objects. Why:
+A multi-part sprite (1-4 quads) must be composed into ONE SpriteGroup instance with all quads in its internal array. Never treat quads as separate sprite objects. Why:
 - Movement, animation, position, direction, speed all apply to the whole sprite
 - Treating quads separately would require synchronizing these properties at dozens of places in the runtime code
 - Edge cases with single-object approach are manageable; normal cases with separate-object approach are a nightmare
 - The parent slot renders all quads; subsprite slots are just markers for override detection
 
-**DO:** Compose multi-part sprites at parse time into one gmSprite buffer.
-**DON'T:** Load each quad as a separate gmSprite and try to synchronize them at runtime.
+**DO:** Compose multi-part sprites at parse time into one SpriteGroup buffer.
+**DON'T:** Load each quad as a separate SpriteGroup and try to synchronize them at runtime.
 
 PRG files store each quad of a multi-part sprite as a **separate data page entry** with its own pointer. The entries may be scattered in the pointer table (not necessarily consecutive). The parser must:
 
@@ -320,7 +324,7 @@ PRG files store each quad of a multi-part sprite as a **separate data page entry
    The parser looks for "slot 1 = main" followed by N-1 consecutive "slot N = sub" assignments.
    **IMPORTANT:** A 4-quad sprite needs 3 subsprite pairings, not just 1!
 
-3. **Compose multi-part sprites** by concatenating main + all subsprite data into one gmSprite buffer.
+3. **Compose multi-part sprites** by concatenating main + all subsprite data into one SpriteGroup buffer.
 
 4. **Build clean mediaStore** with new sequential indices (not PRG's scattered indices).
 
@@ -470,7 +474,7 @@ Each entry: 32-byte header + frames × 64 bytes
 Total sprite data is split across all 4 entries.
 ```
 
-**Why this matters:** If you create a gmSprite from just the main entry's bytes, the header says `numSprites=4` but there's only 1 quad of actual data. gmSprite will try to read 4 quads and either crash or read garbage.
+**Why this matters:** If you create a SpriteGroup from just the main entry's bytes, the header says `numSprites=4` but there's only 1 quad of actual data. SpriteGroup will try to read 4 quads and either crash or read garbage.
 
 ### Two Entry Points → Same Normalized Structure
 
@@ -487,7 +491,7 @@ Sprites can be loaded from two different sources, each requiring different handl
 **Both normalize to the same structure. Markers are identified by
 `quadIndex > 0` (the main entry has `quadIndex: 0`):**
 ```
-mediaStore[N]:   { sprite: gmSprite, quadIndex: 0 }  // ONE gmSprite with all quads
+mediaStore[N]:   { sprite: SpriteGroup, quadIndex: 0 }  // ONE SpriteGroup with all quads
 mediaStore[N+1]: { sprite: null, quadIndex: 1 }      // Empty marker
 mediaStore[N+2]: { sprite: null, quadIndex: 2 }      // Empty marker
 mediaStore[N+3]: { sprite: null, quadIndex: 3 }      // Empty marker
@@ -495,69 +499,51 @@ mediaStore[N+3]: { sprite: null, quadIndex: 3 }      // Empty marker
 
 **Disk-loaded flow (program-editor.html):**
 1. Load .SPR file (already contiguous with all quads)
-2. Pass entire file to `new gmSprite(fileData)`
-3. Store gmSprite in main entry, create empty markers for quads 1-3
+2. Pass entire file to `new SpriteGroup(fileData)`
+3. Store SpriteGroup in main entry, create empty markers for quads 1-3
 
 **PRG-loaded flow (gmParser.js):**
 1. Peek at header to get `numSprites`
 2. If `numSprites > 1`, collect data from consecutive pointer table entries
 3. Concatenate chunks into one buffer
-4. Pass concatenated buffer to `new gmSprite(spriteFileData)`
-5. Store gmSprite in main entry, mark subsprite indices as empty markers
+4. Pass concatenated buffer to `new SpriteGroup(spriteFileData)`
+5. Store SpriteGroup in main entry, mark subsprite indices as empty markers
 
-The code is intentionally NOT deduplicated because the input formats and contexts are fundamentally different. Both flows achieve the same result: ONE gmSprite managing all quads, with empty markers for pointer table indexing.
+The code is intentionally NOT deduplicated because the input formats and contexts are fundamentally different. Both flows achieve the same result: ONE SpriteGroup managing all quads, with empty markers for pointer table indexing.
 
 ### Standalone .SPR Files (Simple Case)
 
 All quad data is contiguous in one file:
 ```
-[5-byte magic][37-byte main header][quad0 frames][32-byte subheader][quad1 frames]...
+[5-byte signature][32-byte header][quad0 frames][32-byte header][quad1 frames]...
 ```
 
-Pass the entire file to gmSprite → it parses all quads automatically.
+Pass the entire file to SpriteGroup → it parses all quads automatically.
 
-### CRITICAL: Header Size Difference (.SPR vs Data Page)
+### One record layout (.SPR and PRG)
 
-**This caused a 5-byte offset bug that broke multi-part sprite serialization. Understand this!**
-
-| Format | Header Size | Structure |
-|--------|-------------|-----------|
-| .SPR main header | 37 bytes | `[6-char name][31 bytes header data]` |
-| .SPR subheader | 32 bytes | `[byte 0 flag][5-char name][26 bytes header data]` |
-| PRG data page entry | 32 bytes | `[6-char name][26 bytes header data]` |
-
-**Key insight:** When parsing PRG files, we create `spriteFileData` by concatenating data page entries (each 32 bytes header). But `gmSprite.HEADER_DATA_SIZE = 37` is for .SPR files!
-
-**During serialization of multi-part sprites:**
-- DON'T use `HEADER_DATA_SIZE` (37) for offset calculations
-- DO use 32 bytes (data page format) for both main and subsprite headers
-- The serializer defines `DATA_PAGE_HEADER_SIZE = 32` for this reason
-
-```javascript
-// WRONG: Assumes .SPR format (37-byte header)
-let fileOffset = 5 + gmSprite.HEADER_DATA_SIZE + frames * 64;  // Off by 5 bytes!
-
-// CORRECT: Uses data page format (32-byte header)
-const DATA_PAGE_HEADER_SIZE = 32;
-let fileOffset = 5 + DATA_PAGE_HEADER_SIZE + frames * 64;
-```
+A part's record is the same 32-byte header plus frames in both places. A `.SPR` file puts a
+5-byte signature in front of the first; a program stores each record as its own asset, without
+it. The first header is sometimes described as 37 bytes because it was counted with the
+signature, and mixing the two counts once shifted every other part by 5 bytes. Use
+`Sprite.HEADER_BYTES` and `part.recordSize`, never a 37.
 
 ### Runtime Structure
 
 **mediaStore entries:**
 ```
-mediaStore[N]:   { sprite: gmSprite, spriteFileData: bytes, quadIndex: 0 }  // MAIN
+mediaStore[N]:   { sprite: SpriteGroup, spriteFileData: bytes, quadIndex: 0 }  // MAIN
 mediaStore[N+1]: { sprite: null, spriteFileData: null, quadIndex: 1 }       // EMPTY marker
 mediaStore[N+2]: { sprite: null, spriteFileData: null, quadIndex: 2 }       // EMPTY marker
 mediaStore[N+3]: { sprite: null, spriteFileData: null, quadIndex: 3 }       // EMPTY marker
 ```
 
-**CRITICAL:** Marker entries are EMPTY (sprite: null). Only the main entry has the gmSprite.
+**CRITICAL:** Marker entries are EMPTY (sprite: null). Only the main entry has the SpriteGroup.
 At runtime, marker slot assignments are no-ops - the parent slot already renders all quads.
 
 **runtime slots:**
 ```
-slot[N]:   { spriteInstance: gmSprite, isSubsprite: false }  // renders all 4 quads
+slot[N]:   { spriteInstance: SpriteGroup, isSubsprite: false }  // renders all 4 quads
 slot[N+1]: { spriteInstance: null, isSubsprite: true, parentSlotIdx: N }  // empty
 slot[N+2]: { spriteInstance: null, isSubsprite: true, parentSlotIdx: N }  // empty
 slot[N+3]: { spriteInstance: null, isSubsprite: true, parentSlotIdx: N }  // empty
@@ -572,8 +558,8 @@ When saving to PRG format:
    - Write quad 0 data at main entry's pointer
    - Look at consecutive mediaStore indices (idx+1, idx+2, idx+3)
    - Verify each is a marker (`quadIndex` matches 1, 2, 3)
-   - Decompose the gmSprite: extract each quad's data and write at marker's pointer
-4. Use `gmSprite.quadSizeInBytes(quadIndex)` for size, NOT `sizeInBytes`
+   - Decompose the SpriteGroup: extract each quad's data and write at marker's pointer
+4. Use `group.parts[quadIndex].recordSize` for a quad's size
 
 **IMPORTANT:** Markers must be at consecutive mediaStore indices after the main entry.
 Both disk-loaded and PRG-loaded paths guarantee this by design.
@@ -587,10 +573,9 @@ Marker entries have:
 
 ### Common Mistakes (DON'T DO THESE)
 
-❌ Passing only main entry's bytes to gmSprite (will fail for multi-quad)
-❌ Creating separate gmSprite objects for each quad
+❌ Passing only main entry's bytes to SpriteGroup (will fail for multi-quad)
+❌ Creating separate SpriteGroup objects for each quad
 ❌ Storing sprite references in marker entries (markers are empty!)
-❌ Using `sprite.sizeInBytes` for PRG serialization (sums all quads)
 ❌ Assuming PRG storage matches .SPR file storage
 
 ### Subsprite Override and Restoration
@@ -731,7 +716,7 @@ the original GameMaker disks; when changing a format, run it with those availabl
 
 **Comment strings cap at 25 bytes.** The serializer (`packStringReferences` in gmParser.js) truncates silently. Print strings (opcode 0x3B) cap at 20 bytes similarly. Keep both short or you'll lose text without warning.
 
-**Sprite transparency:** gmSprite doesn't fill background. Clear canvas before each frame.
+**Sprite transparency:** SpriteGroup doesn't fill background. Clear canvas before each frame.
 
 **Print colors are palette indices:** `print "color 2"` means `scene.color2` (a C64 index), not C64 color 2.
 
@@ -811,6 +796,7 @@ Format / runtime tests (node, no browser):
 | `gmScene.test.js` | Scene parsing, pixel buffer, serialization |
 | `gmSound.test.js` | Sound effect parsing |
 | `gmMusic.test.js` | Music parsing, note data |
+| `multipart-gamemaker.test.js` | Multi-part sprites against 110 recordings of real GameMaker. Its golden file is a measurement: never regenerate it from gmc64. Sequences gmc64 still gets wrong are listed as `KNOWN_DIFFERENT` |
 | `gmParser.test.js` | PRG parsing, serialization round-trip, mediaStore shape |
 | `gmRuntime.test.js` | VM execution, input simulation, frame goldens, collision |
 | `standalone-bundle.test.js` | Asserts `js/standalone-source.js` is in sync with `play.html` + the runtime JS it inlines |
@@ -887,11 +873,11 @@ The IP-clean test disk is `tests/disks/gmc64-test.d64`. Its two programs:
 
 ## Resolved Issues
 
-**Multi-quad sprite snow-crash:** Fixed. Multi-quad sprites were being serialized with `sizeInBytes` (sum of all quads) instead of single-quad size. Added `gmSprite.quadSizeInBytes(quadIndex)` method. PRG files store each quad as separate data page entry.
+**Multi-quad sprite snow-crash:** Fixed. Multi-quad sprites were being serialized with `sizeInBytes` (sum of all quads) instead of single-quad size. (Now `Sprite.recordSize`.) PRG files store each quad as separate data page entry.
 
 **Comment corruption:** Fixed. Was caused by the multi-quad sprite bug — oversized sprite data overwrote subsequent entries including comments.
 
-**Multi-part sprites not rendering on real C64:** Fixed. Serializer was using `.SPR file format constants` (37-byte header) instead of `data page format` (32-byte header) when calculating offsets within spriteFileData. This caused a 5-byte offset error: subsprite data was read starting from byte 5 (last char of name) instead of byte 0, corrupting the output. Fix: Use `DATA_PAGE_HEADER_SIZE = 32` for all offset calculations in multi-part sprite serialization.
+**Multi-part sprites not rendering on real C64:** Fixed. Serializer counted the 5-byte file signature as part of the header (37 bytes instead of 32) when calculating offsets within spriteFileData. This caused a 5-byte offset error: subsprite data was read starting from byte 5 (last char of name) instead of byte 0, corrupting the output.
 
 ## Music Editor (music-maker.html)
 

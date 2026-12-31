@@ -2,7 +2,7 @@
 //
 // === ARCHITECTURE ===
 // This is a thin layer that provides:
-//   1. A pixel buffer (this.pixels) - where gmSprite and gmScene blit their graphics
+//   1. A pixel buffer (this.pixels) - where SpriteGroup and gmScene blit their graphics
 //   2. A canvas - where the final composited image is displayed
 //
 // === WHY A PIXEL BUFFER? ===
@@ -86,7 +86,7 @@ class c64Screen {
 
     // === SINGLE PIXEL ACCESS ===
     // For simple drawing operations or debugging.
-    // Most rendering should use blitToBuffer() in gmSprite/gmScene instead.
+    // Most rendering should use blitToBuffer() in SpriteGroup/gmScene instead.
     setPixel(x, y, r, g, b) {
         if (x < 0 || x >= c64Screen.WIDTH || y < 0 || y >= c64Screen.HEIGHT) return;
         const idx = (y * c64Screen.WIDTH + x) * 4;

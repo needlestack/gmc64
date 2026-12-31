@@ -25,6 +25,8 @@
   longer collides as part of the whole.
 - Multi-part sprites load correctly from GameMaker programs that store print text
   between a sprite's pieces. The text used to be read as part of the sprite.
+- Sprite maker names the pieces of a multi-part sprite as GameMaker does ("-SAUCE",
+  not "--SAUC").
 - Saving a program no longer cuts off a very long song (over about 5,000 bytes).
 - Unsaved work always has room to be autosaved, in every editor. Saved disks could
   fill the browser's storage, and autosave then stopped without saying so. Space is

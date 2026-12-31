@@ -598,14 +598,14 @@
 
     // Draw every frame into a roomy buffer, find the box that holds all of them, and
     // animate within it. Blitting at a fixed origin and cropping sidesteps re-implementing
-    // gmSprite's quad layout here.
+    // SpriteGroup's part layout here.
     const SPRITE_BUF = { w: 320, h: 200, gmX: 12 + 60, gmY: 50 + 60 };   // GM (12,50) = buffer (0,0)
-    // Sprite files don't store a speed (programs set it), and gmSprite's default of 30
+    // Sprite files don't store a speed (programs set it), and GameMaker's fastest
     // looked frantic on a sheet of them. GameMaker's 1–31 scale; higher is faster.
     const PREVIEW_ANIM_SPEED = 28;
     let animations = [];
     function spriteTile(bytes) {
-        const sp = new gmSprite(bytes);
+        const sp = new SpriteGroup(bytes);
         const n = sp.getNumFrames();
         const frames = [];
         let x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1;

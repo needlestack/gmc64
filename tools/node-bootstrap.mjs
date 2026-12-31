@@ -1,7 +1,7 @@
 // tools/node-bootstrap.mjs
 //
 // Boilerplate that any Node script needs before it can load parseProgramData,
-// gmSprite, gmVM, etc. Handles:
+// SpriteGroup, gmVM, etc. Handles:
 //   - Mock window / AudioContext / masterGain (gmMusic + gmRuntime want these)
 //   - Import order for the runtime JS files (they populate globalThis)
 //   - Injection of globalThis.decode16bit (defined in gmParser but only via
@@ -143,7 +143,7 @@ export async function bootstrap({ withRuntime = false, codeRoot = null } = {}) {
         ROOT,
         hasRuntime: withRuntime,
         D64: globalThis.D64,
-        gmSprite: globalThis.gmSprite,
+        SpriteGroup: globalThis.SpriteGroup,
         parseProgramData: globalThis.parseProgramData,
         serializeProgram: globalThis.serializeProgram,
         buildAST: globalThis.buildAST,

@@ -213,8 +213,8 @@ describe('sprite-maker — loading and saving existing .SPR files is stable', ()
             const checked = [];
             for (const e of sprites) {
                 const bytes = disk.loadFile(e.fileName);
-                const s = new gmSprite(bytes);
-                if (s.sprite[0].numSprites !== 1) continue;
+                const s = new SpriteGroup(bytes);
+                if (s.parts.length !== 1) continue;
                 loadSpriteFromDisk(e.fileName, bytes);
                 const out1 = serializeSprite();
                 loadSpriteFromDisk(e.fileName, out1);

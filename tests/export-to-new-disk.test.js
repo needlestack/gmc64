@@ -31,7 +31,7 @@ await import('../js/gmParser.js');
 globalThis.charset = new globalThis.gmCharset();
 globalThis.decode16bit = (lo, hi) => lo + (hi << 8);
 
-const { D64, gmSprite, gmScene, gmSound, gmMusic,
+const { D64, SpriteGroup, gmScene, gmSound, gmMusic,
         parseProgramData, programToFiles, standaloneToPRG, standaloneToScenes } = globalThis;
 
 const STANDALONE_DISK = join(PROJECT_ROOT, 'tests/disks/gmc64-standalone.d64');
@@ -101,7 +101,7 @@ describe('programToFiles', () => {
 
     test('every extracted asset is a valid GameMaker file that re-saves unchanged', () => {
         const resave = {
-            SPR: (b) => new gmSprite(b).serialize(),
+            SPR: (b) => new SpriteGroup(b).serialize(),
             PIC: (b) => new gmScene(b).save(),
             SND: (b) => new gmSound(b).serialize(),
             SNG: (b) => new gmMusic(b).serialize(),

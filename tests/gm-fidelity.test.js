@@ -39,7 +39,7 @@ await import('../js/gmParser.js');
 globalThis.charset = new globalThis.gmCharset();
 globalThis.decode16bit = (lo, hi) => lo + (hi << 8);
 
-const { D64, gmSprite, gmScene, gmSound, gmMusic, parseProgramData, serializeProgram } = globalThis;
+const { D64, SpriteGroup, gmScene, gmSound, gmMusic, parseProgramData, serializeProgram } = globalThis;
 
 // Deterministic, non-repeating-ish payload so an off-by-one shows up as a byte mismatch.
 const payload = (n) => Uint8Array.from({ length: n }, (_, i) => (i * 7 + n) & 0xFF);
@@ -145,7 +145,7 @@ function findOriginalDisk(name) {
 const ORIGINAL_DISKS = ['GameMaker-S1.d64', 'GameMaker-S2.d64'].map(findOriginalDisk).filter(Boolean);
 
 const MEDIA_RESAVE = {
-    SPR: (b) => new gmSprite(b).serialize(),
+    SPR: (b) => new SpriteGroup(b).serialize(),
     PIC: (b) => new gmScene(b).save(),
     SND: (b) => new gmSound(b).serialize(),
     SNG: (b) => new gmMusic(b).serialize(),

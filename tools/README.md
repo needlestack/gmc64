@@ -21,7 +21,7 @@ to rewrite the same 40-line boilerplate every time.
 
 | Module | Purpose |
 |--------|---------|
-| `node-bootstrap.mjs` | Import order + mocks needed before `parseProgramData`, `gmSprite`, `gmVM` will work in Node. Handles the `globalThis.decode16bit` injection and the `MockAudioContext` boilerplate. Returns commonly-used constructors. |
+| `node-bootstrap.mjs` | Import order + mocks needed before `parseProgramData`, `SpriteGroup`, `gmVM` will work in Node. Handles the `globalThis.decode16bit` injection and the `MockAudioContext` boilerplate. Returns commonly-used constructors. |
 | `prg-patch.mjs`      | AST-mutation helpers: `walkAndTransform`, `findFirst`, `findAll`, `findBlockEnd`, `instr`, `addSprite`, `findMediaIdx`, `varIndex`/`varLetter`. |
 | `spr-from-ascii.mjs` | Author sprites as ASCII bitmap arrays (using `'.'`, `'a'`, `'B'`, `'c'` for the multicolor palette values). Round-trip via `asciiFromFrame` for inspecting existing sprites. |
 
@@ -59,7 +59,7 @@ writeFileSync('game.d64', Buffer.from(disk.getData()));
 import { bootstrap } from './tools/node-bootstrap.mjs';
 import { spriteFromAscii } from './tools/spr-from-ascii.mjs';
 
-await bootstrap();  // populates globalThis.gmSprite
+await bootstrap();  // populates globalThis.SpriteGroup
 
 const ALIEN = [
     '.B.B.',

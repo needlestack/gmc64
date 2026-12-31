@@ -2,7 +2,7 @@
 //
 // === ARCHITECTURE ===
 // gmSound parses GameMaker sound files and provides playback via Web Audio API.
-// Each sound instance is independent, matching how gmSprite/gmScene work.
+// Each sound instance is independent, matching how SpriteGroup/gmScene work.
 //
 // === SOUND FILE FORMAT ===
 // GameMaker sounds are stored as .SND files with this structure:

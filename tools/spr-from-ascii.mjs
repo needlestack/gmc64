@@ -10,7 +10,7 @@
 //   import { bootstrap } from './tools/node-bootstrap.mjs';
 //   import { spriteFromAscii } from './tools/spr-from-ascii.mjs';
 //
-//   const gm = await bootstrap();  // populates globalThis.gmSprite
+//   const gm = await bootstrap();  // populates globalThis.SpriteGroup
 //
 //   // Design at the fat-pixel level (12 wide × 21 tall for multicolor):
 //   const ALIEN = [
@@ -101,7 +101,7 @@ export function frameFromAscii(cells, { mode = 'multicolor' } = {}) {
 
 /**
  * Wrap frames into a complete .SPR file with the correct header, using
- * gmSprite.createBlank + serialize to guarantee the byte layout matches
+ * SpriteGroup.createBlank + serialize to guarantee the byte layout matches
  * what the loader expects.
  *
  * @param options.name       6-char sprite name (padded/truncated as needed)
@@ -114,8 +114,8 @@ export function frameFromAscii(cells, { mode = 'multicolor' } = {}) {
  *                           cells array as passed to frameFromAscii().
  */
 export function spriteFromAscii(options) {
-    if (!globalThis.gmSprite) {
-        throw new Error('spriteFromAscii: globalThis.gmSprite not loaded — call bootstrap() first');
+    if (!globalThis.SpriteGroup) {
+        throw new Error('spriteFromAscii: globalThis.SpriteGroup not loaded — call bootstrap() first');
     }
     const {
         name,
@@ -131,7 +131,7 @@ export function spriteFromAscii(options) {
         throw new Error('spriteFromAscii: frames must be a non-empty array');
     }
 
-    const s = globalThis.gmSprite.createBlank({
+    const s = globalThis.SpriteGroup.createBlank({
         name,
         isMultiColor: multicolor,
         xDouble,

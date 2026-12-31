@@ -10,7 +10,7 @@
 //   2. Downsample to the C64 multicolor grid: 12 fat-pixels wide x 21 tall.
 //   3. Quantize: pick the 3 most-used C64 palette indices across all frames,
 //      then map every cell to transparent or one of those 3.
-//   4. Pack to a 63-byte/frame multicolor bitmap, build a gmSprite, serialize
+//   4. Pack to a 63-byte/frame multicolor bitmap, build a SpriteGroup, serialize
 //      to .SPR, and write to the disk.
 // Also emits a contact-sheet PNG for visual verification.
 
@@ -28,7 +28,7 @@ const OUT_SHEET = '/Users/jfield/GMC64/quadropus/sprite-contact-sheet.png';
 await import('../js/d64lib.js');
 await import('../js/c64lib.js');
 await import('../js/gmSprite.js');
-const { D64, c64Palette, c64ColorNames, gmSprite } = globalThis;
+const { D64, c64Palette, c64ColorNames, SpriteGroup } = globalThis;
 
 // ---- C64 palette as a plain 16-entry [r,g,b] array for distance math ----
 const PAL = [];
@@ -92,7 +92,7 @@ function downsample(rgba, srcW, srcH) {
 
 const COV_THRESHOLD = 0.30; // below this, a cell is treated as transparent
 
-// ---- build one gmSprite from a list of downsampled frames ----
+// ---- build one SpriteGroup from a list of downsampled frames ----
 const lum = (i) => 0.3 * PAL[i][0] + 0.59 * PAL[i][1] + 0.11 * PAL[i][2];
 const lumRGB = (rgb) => 0.3 * rgb[0] + 0.59 * rgb[1] + 0.11 * rgb[2];
 
@@ -146,7 +146,7 @@ function buildSprite(name, framesCells, excludeColors = new Set(), forcePalette 
     const gmColor1 = chosen[0], gmColor2 = chosen[1], gmColor3 = chosen[2];
     const valueForChosen = [2, 1, 3]; // chosen index -> multicolor pixel value
 
-    const sprite = gmSprite.createBlank({
+    const sprite = SpriteGroup.createBlank({
         name, isMultiColor: true, numFrames: framesCells.length,
         bgColor: 0, gmColor1, gmColor2, gmColor3
     });
@@ -202,7 +202,7 @@ for (const [name, gif, fw, fh, idxs, excl, force] of jobs) {
     const bytes = sprite.serialize();
 
     // round-trip sanity: re-parse the serialized .SPR
-    const reparsed = new gmSprite(bytes);
+    const reparsed = new SpriteGroup(bytes);
     const okFrames = reparsed.getNumFrames() === idxs.length;
 
     disk.writeFile(name.padEnd(6, ' ') + '/SPR', bytes, D64.FILE_TYPE_PRG);
@@ -219,7 +219,7 @@ const maxFrames = Math.max(...built.map(b => b.frames));
 const sheetW = PAD + maxFrames * (CELL_W + PAD);
 const sheetH = PAD + built.length * (CELL_H + PAD + 12);
 
-// gather rendered RGBA frames (gmSprite renders at 24x21 for multicolor)
+// gather rendered RGBA frames (SpriteGroup renders at 24x21 for multicolor)
 const renderData = built.map(b => {
     const frames = [];
     for (let f = 0; f < b.frames; f++) {

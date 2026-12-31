@@ -1,26 +1,25 @@
 {
-  "sizeInBytes": 544,
-  "_bgColor": 13,
-  "_gmColor1": 6,
-  "_gmColor2": 0,
-  "_gmColor3": 9,
-  "quads": [
+  "name": "new   ",
+  "x": 100,
+  "y": 100,
+  "header": {
+    "isMultiColor": true,
+    "xDouble": false,
+    "yDouble": false,
+    "numFrames": 8,
+    "colors": [
+      13,
+      6,
+      0,
+      9
+    ]
+  },
+  "parts": [
     {
-      "quadIndex": 0,
-      "spriteName": "new   ",
-      "isMultiColor": true,
-      "numFrames": 8,
-      "totalFrames": 8,
-      "numSprites": 1,
-      "xDouble": false,
-      "yDouble": false,
-      "xPosition": 100,
-      "yPosition": 100,
-      "spriteNum": 1,
-      "_bgColor": 13,
-      "_gmColor1": 6,
-      "_gmColor2": 0,
-      "_gmColor3": 9,
+      "name": "new   ",
+      "offsetX": 0,
+      "offsetY": 0,
+      "recordSize": 544,
       "imageData": [
         "AAFAAAfAAAfwAAPAAAoAAD4AAPrAA+vDDCg8DKgADKQAAFUAAFUAAMfAA8DwvwAwoAA8IAAOAAAIAAAAAAAAAA==",
         "AAAAAAFAAAfAAAfwAAPAAAoAAA4AAD4AADsAAPvAALjAALQwAB0AABUAABfAAD/AAvzAC8DACADAAADAAACgAA==",

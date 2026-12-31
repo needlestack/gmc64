@@ -237,8 +237,8 @@ describe('editor — changing a multi-quad sprite replaces marker lines instead 
     async function setupTwoQuadProgramAndSwap(page, { oldQuads, newQuads }) {
         return page.evaluate(({ oldQuads, newQuads }) => {
             // Build two fake multi-quad sprite entries. handleMultiQuadSprite
-            // only reads entry.sprite.sprite.length and entry.name.
-            const fakeSprite = (n) => ({ sprite: new Array(n).fill({}) });
+            // only reads entry.sprite.parts.length and entry.name.
+            const fakeSprite = (n) => ({ parts: new Array(n).fill({}) });
             currentProgramData.mediaStore = [null,
                 { name: 'FOO',   type: 'sprite', sprite: fakeSprite(oldQuads), spriteFileData: new Uint8Array(8), quadIndex: 0 },
                 { name: '-FOO',  type: 'sprite', sprite: null, spriteFileData: null, quadIndex: 1 },
@@ -311,7 +311,7 @@ describe('editor — changing a multi-quad sprite replaces marker lines instead 
     test('blank lines inside the marker group are consumed (GM blanks halt execution, so they were debris)', async () => {
         const page = await openEditorWithProgram();
         const instrs = await page.evaluate(() => {
-            const fakeSprite = (n) => ({ sprite: new Array(n).fill({}) });
+            const fakeSprite = (n) => ({ parts: new Array(n).fill({}) });
             currentProgramData.mediaStore = [null,
                 { name: 'FOO',   type: 'sprite', sprite: fakeSprite(2), spriteFileData: new Uint8Array(8), quadIndex: 0 },
                 { name: '-FOO',  type: 'sprite', sprite: null, spriteFileData: null, quadIndex: 1 },
@@ -342,7 +342,7 @@ describe('editor — changing a multi-quad sprite replaces marker lines instead 
     test('blank lines AFTER the marker group (not inside it) are preserved', async () => {
         const page = await openEditorWithProgram();
         const instrs = await page.evaluate(() => {
-            const fakeSprite = (n) => ({ sprite: new Array(n).fill({}) });
+            const fakeSprite = (n) => ({ parts: new Array(n).fill({}) });
             currentProgramData.mediaStore = [null,
                 { name: 'FOO',   type: 'sprite', sprite: fakeSprite(2), spriteFileData: new Uint8Array(8), quadIndex: 0 },
                 { name: '-FOO',  type: 'sprite', sprite: null, spriteFileData: null, quadIndex: 1 },
@@ -419,15 +419,8 @@ describe('editor — changing a multi-quad sprite replaces marker lines instead 
 
         await sprPage.evaluate(async () => {
             newSprite();
-            currentSprite.sprite.push({
-                imageData: [new Uint8Array(63)],
-                spriteName: '-JETL ', xPosition: 0, yPosition: 0,
-                isMultiColor: true, xDouble: false, yDouble: false,
-                totalFrames: 1, numFrames: 1, numSprites: 2,
-                _bgColor: 0, _gmColor1: 2, _gmColor2: 6, _gmColor3: 7
-            });
-            currentSprite.sprite[0].numSprites = 2;
-            currentSprite.sprite[0].spriteName = 'JETL  ';
+            currentSprite.setPartCount(2);
+            currentSprite.setName('JETL');
             pixelData[0][0] = 2;
             syncToSprite();
             await disk.saveFile('JETL  /SPR', serializeSprite());
@@ -481,7 +474,7 @@ describe('editor — changing a multi-quad sprite replaces marker lines instead 
         // hit a hole and threw.
         const page = await openEditorWithProgram();
         const result = await page.evaluate(() => {
-            const fakeSprite = (n) => ({ sprite: new Array(n).fill({}) });
+            const fakeSprite = (n) => ({ parts: new Array(n).fill({}) });
             // Mangled main + correctly-named markers at consecutive old indices
             currentProgramData.mediaStore = [null,
                 { name: '??????', type: 'sprite', sprite: fakeSprite(2), spriteFileData: new Uint8Array(8), quadIndex: 0 },
@@ -519,7 +512,7 @@ describe('editor — changing a multi-quad sprite replaces marker lines instead 
     test('swapping multi-quad → single-quad deletes the orphaned marker lines', async () => {
         const page = await openEditorWithProgram();
         const instrs = await page.evaluate(() => {
-            const fakeSprite = (n) => ({ sprite: new Array(n).fill({}) });
+            const fakeSprite = (n) => ({ parts: new Array(n).fill({}) });
             currentProgramData.mediaStore = [null,
                 { name: 'FOO',   type: 'sprite', sprite: fakeSprite(2), spriteFileData: new Uint8Array(8), quadIndex: 0 },
                 { name: '-FOO',  type: 'sprite', sprite: null, spriteFileData: null, quadIndex: 1 },

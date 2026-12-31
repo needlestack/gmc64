@@ -413,12 +413,12 @@
 // COORDINATE SYSTEMS:
 // - GM coordinates: X in fat pixels (0-159), Y in pixels (0-199)
 // - Both multicolor and hi-res sprites use fat pixel X coords internally
-// - gmSprite normalizes positions at load time (divides file X by 2)
+// - SpriteGroup normalizes positions at load time (divides file X by 2)
 // - serializeSprite converts back (multiplies X by 2) for GM compatibility
 //
 // FRAME MANAGEMENT:
 // - numFrames: animation frame count (what GM loops through)
-// - totalFrames: actual frames in file (may include hidden frames beyond animation)
+// - imageData.length: actual frames in file (may include hidden frames beyond animation)
 // - Hidden frames: GM strips trailing blank frames on save, but preserves
 //   non-blank frames beyond numFrames (useful for scratch work)
 // - Bytes 20-21 in file header encode totalFrames via: (dataSize - 32) / 64
@@ -559,7 +559,7 @@ let previewMode = {
     active: false,
     spriteFiles: [],        // List of sprite filenames on disk
     currentIndex: 0,        // Currently previewed sprite index
-    previewSprite: null,    // gmSprite instance for preview
+    previewSprite: null,    // SpriteGroup instance for preview
     animationId: null,      // Animation frame ID
     lastFrameTime: 0,       // For animation timing
     currentFrame: 0,        // Current animation frame
@@ -582,27 +582,21 @@ document.addEventListener("DOMContentLoaded", initApp, false);
 function clampAllSpritePositions() {
     if (!currentSprite) return;
 
-    const xDouble = currentSprite.sprite[0].xDouble ? 2 : 1;
-    const yDouble = currentSprite.sprite[0].yDouble ? 2 : 1;
+    const xDouble = currentSprite.xDouble ? 2 : 1;
+    const yDouble = currentSprite.yDouble ? 2 : 1;
     const spriteWidth = 12 * xDouble;
     const spriteHeight = 21 * yDouble;
 
-    // Clamp quad 0's absolute position
-    const quad0 = currentSprite.sprite[0];
-    quad0.xPosition = Math.max(0, Math.min(160 - spriteWidth, quad0.xPosition));
-    quad0.yPosition = Math.max(0, Math.min(200 - spriteHeight, quad0.yPosition));
+    const clampX = (x) => Math.max(0, Math.min(160 - spriteWidth, x));
+    const clampY = (y) => Math.max(0, Math.min(200 - spriteHeight, y));
 
-    // Clamp quads 1-3's absolute positions, then back-calculate relative
-    for (let i = 1; i < currentSprite.sprite.length; i++) {
-        const quad = currentSprite.sprite[i];
-        const absX = quad0.xPosition + quad.xPosition;
-        const absY = quad0.yPosition + quad.yPosition;
+    currentSprite.x = clampX(currentSprite.x);
+    currentSprite.y = clampY(currentSprite.y);
 
-        const clampedAbsX = Math.max(0, Math.min(160 - spriteWidth, absX));
-        const clampedAbsY = Math.max(0, Math.min(200 - spriteHeight, absY));
-
-        quad.xPosition = clampedAbsX - quad0.xPosition;
-        quad.yPosition = clampedAbsY - quad0.yPosition;
+    // The other parts are clamped where they appear, then made relative to part 1 again
+    for (const part of currentSprite.parts.slice(1)) {
+        part.offsetX = clampX(currentSprite.x + part.offsetX) - currentSprite.x;
+        part.offsetY = clampY(currentSprite.y + part.offsetY) - currentSprite.y;
     }
 }
 
@@ -630,8 +624,8 @@ function mouseToGmCoords(e) {
 function getQuadAtPosition(gmX, gmY) {
     // Check which quad (if any) contains this position
     // Check in reverse order so front quads are hit first
-    const xDouble = currentSprite.sprite[0].xDouble ? 2 : 1;
-    const yDouble = currentSprite.sprite[0].yDouble ? 2 : 1;
+    const xDouble = currentSprite.xDouble ? 2 : 1;
+    const yDouble = currentSprite.yDouble ? 2 : 1;
     const spriteWidth = 12 * xDouble;
     const spriteHeight = 21 * yDouble;
 
@@ -716,8 +710,8 @@ function positioningMouseMove(e) {
     let newAbsY = start.quadAbsY + dy;
 
     // Clamp to screen bounds
-    const xDouble = currentSprite.sprite[0].xDouble ? 2 : 1;
-    const yDouble = currentSprite.sprite[0].yDouble ? 2 : 1;
+    const xDouble = currentSprite.xDouble ? 2 : 1;
+    const yDouble = currentSprite.yDouble ? 2 : 1;
     const spriteWidth = 12 * xDouble;
     const spriteHeight = 21 * yDouble;
 
@@ -1081,17 +1075,17 @@ function enterPreviewMode() {
         saveState: () => snapshot,
         onPreview: (fileName, fileData) => {
             try {
-                const previewSprite = new gmSprite(fileData);
+                const previewSprite = new SpriteGroup(fileData);
                 previewMode.previewSprite = previewSprite;
                 currentSprite = previewSprite;
                 currentFrame = 0;
                 currentQuad = 0;
 
-                const header = currentSprite.sprite[0];
+                const header = currentSprite.header;
                 setupState.isMultiColor = header.isMultiColor;
                 setupState.vMag = header.yDouble;
                 setupState.hMag = header.xDouble;
-                setupState.numSprites = header.numSprites;
+                setupState.numSprites = currentSprite.parts.length;
 
                 rebuildFatBitsGrid();
                 loadQuadPixelData();
@@ -1213,9 +1207,9 @@ function updateAnimatedLoadPreview() {
     // Clear to transparent - sprites render over the background block
     previewScreen.clearTransparent();
 
-    // Get sprite position (in fat pixel space, normalized by gmSprite at load time)
-    const gmX = (currentSprite.sprite[0].xPosition || 0) + 12;
-    const gmY = (currentSprite.sprite[0].yPosition || 0) + 50;
+    // Get sprite position (in fat pixel space, normalized by SpriteGroup at load time)
+    const gmX = currentSprite.x + 12;
+    const gmY = currentSprite.y + 50;
 
     // Render sprite at the current animation frame
     currentSprite.blitToBuffer(
@@ -1302,11 +1296,11 @@ function flipAllQuadsHorizontal() {
     if (!currentSprite) return;
 
     // Flip all quads horizontally (current frame only)
-    for (let q = 0; q < currentSprite.sprite.length; q++) {
-        const quad = currentSprite.sprite[q];
+    for (let q = 0; q < currentSprite.parts.length; q++) {
+        const quad = currentSprite.parts[q];
         if (!quad.imageData) continue;
 
-        flipImageDataHorizontal(quad.imageData[currentFrame], quad.isMultiColor);
+        flipImageDataHorizontal(quad.imageData[currentFrame], currentSprite.isMultiColor);
     }
 
     // Reload pixel data and update display
@@ -1319,8 +1313,8 @@ function flipAllQuadsVertical() {
     if (!currentSprite) return;
 
     // Flip all quads vertically (current frame only)
-    for (let q = 0; q < currentSprite.sprite.length; q++) {
-        const quad = currentSprite.sprite[q];
+    for (let q = 0; q < currentSprite.parts.length; q++) {
+        const quad = currentSprite.parts[q];
         if (!quad.imageData) continue;
 
         flipImageDataVertical(quad.imageData[currentFrame]);
@@ -1462,11 +1456,11 @@ function shiftKeyHandler(e) {
 function shiftAllQuadsHorizontal(direction) {
     if (!currentSprite) return;
 
-    const isMultiColor = currentSprite.sprite[0].isMultiColor;
+    const isMultiColor = currentSprite.isMultiColor;
 
     // Shift all quads horizontally (current frame only)
-    for (let q = 0; q < currentSprite.sprite.length; q++) {
-        const quad = currentSprite.sprite[q];
+    for (let q = 0; q < currentSprite.parts.length; q++) {
+        const quad = currentSprite.parts[q];
         if (!quad.imageData) continue;
 
         shiftImageDataHorizontal(quad.imageData[currentFrame], direction, isMultiColor);
@@ -1482,8 +1476,8 @@ function shiftAllQuadsVertical(direction) {
     if (!currentSprite) return;
 
     // Shift all quads vertically (current frame only)
-    for (let q = 0; q < currentSprite.sprite.length; q++) {
-        const quad = currentSprite.sprite[q];
+    for (let q = 0; q < currentSprite.parts.length; q++) {
+        const quad = currentSprite.parts[q];
         if (!quad.imageData) continue;
 
         shiftImageDataVertical(quad.imageData[currentFrame], direction);
@@ -1759,9 +1753,9 @@ function updateAnimatedPreview() {
     // Sync current edits to sprite before rendering
     syncToSprite();
 
-    // xPosition is always in fat pixel space (normalized by gmSprite at load time)
-    const gmX = (currentSprite.sprite[0].xPosition || 0) + 12;
-    const gmY = (currentSprite.sprite[0].yPosition || 0) + 50;
+    // Sprite positions are in fat pixels across, in both colour modes
+    const gmX = currentSprite.x + 12;
+    const gmY = currentSprite.y + 50;
 
     // Render at the animated frame
     currentSprite.blitToBuffer(
@@ -1994,8 +1988,8 @@ function confirmCopy(doIt) {
         const srcFrame = copyMode.fromFrame - 1;  // 0-based
         const dstFrame = copyMode.toFrame - 1;    // 0-based
 
-        for (let q = 0; q < currentSprite.sprite.length; q++) {
-            const quad = currentSprite.sprite[q];
+        for (let q = 0; q < currentSprite.parts.length; q++) {
+            const quad = currentSprite.parts[q];
             if (!quad.imageData) continue;
 
             const srcData = quad.imageData[srcFrame];
@@ -2009,7 +2003,6 @@ function confirmCopy(doIt) {
                 // Source slot doesn't exist yet → blank copy (already zeroed)
                 for (let i = 0; i < dstData.length; i++) dstData[i] = 0;
             }
-            quad.totalFrames = quad.imageData.length;
         }
 
         // Set current frame to destination
@@ -2145,7 +2138,7 @@ function confirmSwap(doIt) {
 
         // Rewrite every byte of every frame of every quad. Each byte holds
         // four 2-bit pixel values; remap each one through the table.
-        for (const quad of currentSprite.sprite) {
+        for (const quad of currentSprite.parts) {
             if (!quad.imageData) continue;
             for (const frame of quad.imageData) {
                 if (!frame) continue;
@@ -2289,7 +2282,7 @@ function restoreSpriteSession() {
     if (!s || !s.bytes) return;
     try {
         const bytes = GMTools.session.base64ToBytes(s.bytes);
-        currentSprite = new gmSprite(bytes);
+        currentSprite = new SpriteGroup(bytes);
         currentSpriteFileName = s.fileName || null;
         currentFrame = s.frame || 0;
         currentQuad = s.quad || 0;
@@ -2453,7 +2446,7 @@ function newSprite({ palette = DEFAULT_SPRITE_COLORS, resetHistory = true } = {}
     currentSpriteFileName = null;
 
     // Create actual sprite object with the selected palette baked in.
-    currentSprite = gmSprite.createBlank({
+    currentSprite = SpriteGroup.createBlank({
         name: 'NEW',
         isMultiColor: setupState.isMultiColor,
         xDouble: setupState.hMag,
@@ -2711,7 +2704,7 @@ function updatePaletteForColorMode() {
         color3Swatch.style.color = paletteToCSS(palette[3]);
     } else {
         // Hi-res mode: only background and foreground colors are used.
-        // Slot 1 holds the foreground color (gmSprite normalizes this).
+        // Slot 1 holds the foreground color (SpriteGroup normalizes this).
         // Display it in the "1" row, hide rows 2 and 3.
         color1Row.style.cursor = 'pointer';
         color2Row.style.cursor = 'default';
@@ -2776,11 +2769,11 @@ function updatePreview() {
     // Sync current edits to sprite before rendering
     syncToSprite();
 
-    // xPosition is always in fat pixel space (normalized by gmSprite at load time)
-    const gmX = (currentSprite.sprite[0].xPosition || 0) + 12;
-    const gmY = (currentSprite.sprite[0].yPosition || 0) + 50;
+    // Sprite positions are in fat pixels across, in both colour modes
+    const gmX = currentSprite.x + 12;
+    const gmY = currentSprite.y + 50;
 
-    // Use gmSprite's blitToBuffer for authentic rendering
+    // Use SpriteGroup's blitToBuffer for authentic rendering
     currentSprite.blitToBuffer(
         previewScreen.pixels,
         c64Screen.WIDTH,
@@ -3029,7 +3022,7 @@ function _restoreState(snap) {
     if (!snap) return;
     restoringUndo = true;
     try {
-        currentSprite = new gmSprite(snap.bytes);
+        currentSprite = new SpriteGroup(snap.bytes);
         setupState.isMultiColor = snap.setup.isMultiColor;
         setupState.vMag = snap.setup.vMag;
         setupState.hMag = snap.setup.hMag;
@@ -3118,7 +3111,7 @@ document.addEventListener('click', (e) => {
 // cycleQuad() wrapper.
 function stepQuad(direction) {
     if (!currentSprite) return;
-    const numQuads = currentSprite.sprite[0].numSprites;
+    const numQuads = currentSprite.parts.length;
     if (numQuads <= 1) return;
 
     syncToSprite();
@@ -3142,7 +3135,7 @@ function updateQuadButton() {
     // The < > arrows row is rendered only when the current sprite has
     // multiple quads (single-quad sprites get just the bare label).
     const btn = document.getElementById('btn6');
-    const numQuads = currentSprite ? currentSprite.sprite[0].numSprites : 1;
+    const numQuads = currentSprite ? currentSprite.parts.length : 1;
     const text = 'spr=' + (currentQuad + 1);
 
     const labelEl = document.getElementById('quadLabel');
@@ -3173,7 +3166,7 @@ function updateQuadButton() {
 function showQuadSelector(event) {
     event.stopPropagation();
     if (!currentSprite) return;
-    const numQuads = currentSprite.sprite[0].numSprites;
+    const numQuads = currentSprite.parts.length;
     if (numQuads <= 1) return;
 
     const dropdown = document.getElementById('quadDropdown');
@@ -3250,7 +3243,7 @@ function loadQuadPixelData() {
         return;
     }
 
-    const quad = currentSprite.sprite[currentQuad];
+    const quad = currentSprite.parts[currentQuad];
     if (!quad || !quad.imageData || !quad.imageData[currentFrame]) {
         initPixelData();
         return;
@@ -3297,7 +3290,7 @@ function loadQuadPixelData() {
 function syncToSprite() {
     if (!currentSprite) return;
 
-    const quad = currentSprite.sprite[currentQuad];
+    const quad = currentSprite.parts[currentQuad];
     if (!quad || !quad.imageData) return;
 
     // Encode pixel data to raw bytes
@@ -3338,12 +3331,11 @@ function syncToSprite() {
         quad.imageData.push(new Uint8Array(63));
     }
     quad.imageData[currentFrame] = imageData;
-    quad.totalFrames = quad.imageData.length;
 
     // Mark sprite as dirty so it re-renders. Palette is sprite-owned and
     // updated directly via setColor/setPalette by colour-changing flows,
     // so we don't need to copy anything here.
-    currentSprite.dirty = true;
+    currentSprite.markChanged();
 }
 
 // GMDisk instance
@@ -3385,22 +3377,18 @@ function exportGif() {
     // Sync current edits
     syncToSprite();
 
-    const header = currentSprite.sprite[0];
+    const header = currentSprite.header;
     const xDouble = header.xDouble ? 2 : 1;
     const yDouble = header.yDouble ? 2 : 1;
 
     // Calculate bounding box for all quads (in GM fat-pixel units)
     // Note: xDouble/yDouble expand the sprite size in GM units too
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    for (let q = 0; q < currentSprite.sprite.length; q++) {
-        const quad = currentSprite.sprite[q];
+    for (let q = 0; q < currentSprite.parts.length; q++) {
+        const quad = currentSprite.parts[q];
         if (!quad.imageData) continue;
 
-        let qx = 0, qy = 0;
-        if (q > 0) {
-            qx = quad.xPosition; // Already in fat pixels
-            qy = quad.yPosition;
-        }
+        const qx = quad.offsetX, qy = quad.offsetY;   // fat pixels, lines; 0,0 for part 1
 
         minX = Math.min(minX, qx);
         minY = Math.min(minY, qy);
@@ -3512,15 +3500,8 @@ function saveSprite(fileName) {
     // header field shown by GM (real or our editor) matches what the
     // file is called. Without this, sprite-maker'd files keep their
     // create-time name ("NEW") regardless of how the user named the
-    // file on disk. Multi-quad subsprites follow the GM convention
-    // of "-" + first 5 chars of main name (encoded 5-char fields
-    // truncate to 4 chars after the dash, but that matches what GM
-    // does when authoring multi-quad sprites natively).
-    const mainName = fileName.substring(0, 6).toUpperCase();
-    currentSprite.sprite[0].spriteName = mainName;
-    for (let q = 1; q < currentSprite.sprite.length; q++) {
-        currentSprite.sprite[q].spriteName = '-' + mainName.substring(0, 5);
-    }
+    // file on disk.
+    currentSprite.setName(fileName.substring(0, 6).toUpperCase());
 
     const fileData = serializeSprite();
     if (disk.saveFile(fileName, fileData)) {
@@ -3533,7 +3514,7 @@ function saveSprite(fileName) {
 
 // Serialize the current sprite to GM .SPR bytes. The animation end lives
 // directly on the sprite as numFrames, so there's nothing to fold in —
-// gmSprite.serialize owns the file-format details (charset, trailing-
+// SpriteGroup.serialize owns the file-format details (charset, trailing-
 // blank-frame trim, etc).
 function serializeSprite() {
     if (!currentSprite) return null;
@@ -3543,17 +3524,17 @@ function serializeSprite() {
 // Load sprite from disk (called by GMDisk popup onSelect)
 function loadSpriteFromDisk(fileName, fileData) {
     try {
-        currentSprite = new gmSprite(fileData);
+        currentSprite = new SpriteGroup(fileData);
         currentFrame = 0;
         currentQuad = 0;
         currentSpriteFileName = fileName;
 
         // Sync setup state from loaded sprite
-        const header = currentSprite.sprite[0];
+        const header = currentSprite.header;
         setupState.isMultiColor = header.isMultiColor;
         setupState.vMag = header.yDouble;
         setupState.hMag = header.xDouble;
-        setupState.numSprites = header.numSprites;
+        setupState.numSprites = currentSprite.parts.length;
 
         // No animaMode writes — anima end is the sprite's numFrames (which
         // we just deserialised), and start resets to 1 inside enterAnimaMode.
@@ -3603,11 +3584,11 @@ let setupPanelOpen = false;
 function showSetupPanel() {
     // Initialize setup state from current sprite (if loaded)
     if (currentSprite) {
-        const header = currentSprite.sprite[0];
+        const header = currentSprite.header;
         setupState.isMultiColor = header.isMultiColor;
         setupState.vMag = header.yDouble;
         setupState.hMag = header.xDouble;
-        setupState.numSprites = header.numSprites;
+        setupState.numSprites = currentSprite.parts.length;
     }
 
     // Update display
@@ -3685,20 +3666,13 @@ function toggleVMag() {
 
     // Apply immediately to current sprite
     if (currentSprite) {
-        for (let i = 0; i < currentSprite.sprite.length; i++) {
-            currentSprite.sprite[i].yDouble = setupState.vMag;
-        }
-        // Scale relative positions for quads > 0
-        for (let i = 1; i < currentSprite.sprite.length; i++) {
-            if (setupState.vMag) {
-                currentSprite.sprite[i].yPosition *= 2;
-            } else {
-                currentSprite.sprite[i].yPosition /= 2;
-            }
+        currentSprite.setShape({ yDouble: setupState.vMag });
+        // Scale the offsets too, so the parts still fit together
+        for (const part of currentSprite.parts) {
+            part.offsetY *= setupState.vMag ? 2 : 0.5;
         }
         // Clamp all positions to keep sprites on screen
         clampAllSpritePositions();
-        currentSprite.dirty = true; // Force re-render
     }
 
     updatePreview();
@@ -3710,20 +3684,13 @@ function toggleHMag() {
 
     // Apply immediately to current sprite
     if (currentSprite) {
-        for (let i = 0; i < currentSprite.sprite.length; i++) {
-            currentSprite.sprite[i].xDouble = setupState.hMag;
-        }
-        // Scale relative positions for quads > 0
-        for (let i = 1; i < currentSprite.sprite.length; i++) {
-            if (setupState.hMag) {
-                currentSprite.sprite[i].xPosition *= 2;
-            } else {
-                currentSprite.sprite[i].xPosition /= 2;
-            }
+        currentSprite.setShape({ xDouble: setupState.hMag });
+        // Scale the offsets too, so the parts still fit together
+        for (const part of currentSprite.parts) {
+            part.offsetX *= setupState.hMag ? 2 : 0.5;
         }
         // Clamp all positions to keep sprites on screen
         clampAllSpritePositions();
-        currentSprite.dirty = true; // Force re-render
     }
 
     updatePreview();
@@ -3751,25 +3718,12 @@ function applySetupToSprite() {
         currentSprite = createNewSprite();
     }
 
-    const header = currentSprite.sprite[0];
-
-    // Apply color mode
-    if (setupState.isMultiColor !== header.isMultiColor) {
-        // Switching color mode
-        header.isMultiColor = setupState.isMultiColor;
-        // TODO: handle color slot changes when switching modes
-    }
-
-    // Apply magnification
-    header.xDouble = setupState.hMag;
-    header.yDouble = setupState.vMag;
-
-    // Apply to all quads
-    for (let i = 0; i < currentSprite.sprite.length; i++) {
-        currentSprite.sprite[i].isMultiColor = setupState.isMultiColor;
-        currentSprite.sprite[i].xDouble = setupState.hMag;
-        currentSprite.sprite[i].yDouble = setupState.vMag;
-    }
+    // TODO: handle color slot changes when switching modes
+    currentSprite.setShape({
+        isMultiColor: setupState.isMultiColor,
+        xDouble: setupState.hMag,
+        yDouble: setupState.vMag
+    });
 
     // Add or remove quads as needed
     adjustQuadCount(setupState.numSprites);
@@ -3785,7 +3739,7 @@ function createNewSprite() {
     // the user's chosen colours survive shape-changing operations that
     // rebuild the sprite. Fall back to defaults on a true cold start.
     const palette = currentSprite ? currentSprite.getPalette() : DEFAULT_SPRITE_COLORS;
-    const sprite = gmSprite.createBlank({
+    const sprite = SpriteGroup.createBlank({
         name: 'NEW',
         isMultiColor: setupState.isMultiColor,
         xDouble: setupState.hMag,
@@ -3800,7 +3754,7 @@ function createNewSprite() {
     });
 
     // Copy current pixel data to sprite
-    encodePixelDataToImageData(sprite.sprite[0].imageData[0]);
+    encodePixelDataToImageData(sprite.parts[0].imageData[0]);
 
     return sprite;
 }
@@ -3822,20 +3776,7 @@ function encodePixelDataToImageData(imageData) {
 function adjustQuadCount(targetCount) {
     if (!currentSprite) return;
 
-    const currentCount = currentSprite.sprite.length;
-
-    if (targetCount > currentCount) {
-        // Add quads
-        for (let i = currentCount; i < targetCount; i++) {
-            addNewQuad(i);
-        }
-    } else if (targetCount < currentCount) {
-        // Remove quads (keep data in memory, just reduce the count)
-        currentSprite.sprite.length = targetCount;
-    }
-
-    // Update header
-    currentSprite.sprite[0].numSprites = targetCount;
+    currentSprite.setPartCount(targetCount);
 
     // Reset current quad if it's beyond the new count
     if (currentQuad >= targetCount) {
@@ -3844,68 +3785,15 @@ function adjustQuadCount(targetCount) {
     }
 }
 
-function addNewQuad(index) {
-    const header = currentSprite.sprite[0];
-
-    // Default positions in a 2x2 layout
-    // 1  3
-    // 2  4
-    // Account for magnification in default positions
-    const xDouble = header.xDouble ? 2 : 1;
-    const yDouble = header.yDouble ? 2 : 1;
-    let xOff = 0, yOff = 0;
-    const spriteWidth = 12 * xDouble;  // fat pixels (x position units)
-    const spriteHeight = 21 * yDouble; // pixels
-
-    switch (index) {
-        case 1: yOff = spriteHeight; break;           // Below quad 1
-        case 2: xOff = spriteWidth; break;            // Right of quad 1
-        case 3: xOff = spriteWidth; yOff = spriteHeight; break; // Diagonal
-    }
-
-    const newQuad = {
-        spriteName: (index + 1).toString() + '     ',
-        isMultiColor: header.isMultiColor,
-        numFrames: currentSprite.getNumFrames(),
-        totalFrames: header.totalFrames,
-        numSprites: 1,
-        xDouble: header.xDouble,
-        yDouble: header.yDouble,
-        xPosition: xOff,  // Relative to quad 0
-        yPosition: yOff,
-        // Per-quad colour fields are kept in sync with the sprite's palette
-        // (the renderer reads the top-level palette only — see gmSprite).
-        _bgColor:  currentSprite.getColor(0),
-        _gmColor1: currentSprite.getColor(1),
-        _gmColor2: currentSprite.getColor(2),
-        _gmColor3: currentSprite.getColor(3),
-        imageData: []
-    };
-
-    // Initialize blank frames (use totalFrames to match header)
-    for (let f = 0; f < header.totalFrames; f++) {
-        newQuad.imageData.push(new Uint8Array(64));
-    }
-
-    currentSprite.sprite.push(newQuad);
-}
-
 // ==================== POSITIONING MODE ====================
 
 function enterPositioningMode() {
-    if (!currentSprite || currentSprite.sprite[0].numSprites < 1) return;
+    if (!currentSprite) return;
 
-    const numQuads = currentSprite.sprite[0].numSprites;
-
-    // Initialize positions from current sprite data
-    positioningMode.positions = [];
-    for (let i = 0; i < numQuads; i++) {
-        const quad = currentSprite.sprite[i];
-        positioningMode.positions.push({
-            x: quad.xPosition,
-            y: quad.yPosition
-        });
-    }
+    // Part 1's position on screen, then the others' offsets from it
+    positioningMode.positions = currentSprite.parts.map((part, p) => p === 0
+        ? { x: currentSprite.x, y: currentSprite.y }
+        : { x: part.offsetX, y: part.offsetY });
 
     positioningMode.active = true;
     positioningMode.currentQuad = 0;
@@ -3965,10 +3853,13 @@ function exitPositioningMode(saveChanges) {
 
     if (saveChanges) {
         // Apply positions to sprite
-        for (let i = 0; i < positioningMode.positions.length; i++) {
-            currentSprite.sprite[i].xPosition = positioningMode.positions[i].x;
-            currentSprite.sprite[i].yPosition = positioningMode.positions[i].y;
-        }
+        const [main, ...offsets] = positioningMode.positions;
+        currentSprite.x = main.x;
+        currentSprite.y = main.y;
+        offsets.forEach((offset, i) => {
+            currentSprite.parts[i + 1].offsetX = offset.x;
+            currentSprite.parts[i + 1].offsetY = offset.y;
+        });
     }
 
     updatePreview();
@@ -4006,8 +3897,8 @@ function positioningKeyHandler(e) {
     pos.y += dy;
 
     // Clamp so the sprite stays fully on screen.
-    const xDouble = currentSprite.sprite[0].xDouble ? 2 : 1;
-    const yDouble = currentSprite.sprite[0].yDouble ? 2 : 1;
+    const xDouble = currentSprite.xDouble ? 2 : 1;
+    const yDouble = currentSprite.yDouble ? 2 : 1;
     const spriteWidth = 12 * xDouble;
     const spriteHeight = 21 * yDouble;
 
@@ -4087,12 +3978,12 @@ function updatePreviewWithPositioning() {
     // Update background color block
     updatePreviewBgColor();
 
-    const numQuads = currentSprite.sprite[0].numSprites;
+    const numQuads = currentSprite.parts.length;
 
     // Draw all quads at their current positions
-    // Positions are always in fat pixel space (normalized by gmSprite at load time)
+    // Positions are always in fat pixel space (normalized by SpriteGroup at load time)
     for (let q = 0; q < numQuads; q++) {
-        const quad = currentSprite.sprite[q];
+        const quad = currentSprite.parts[q];
         const pos = positioningMode.positions[q];
 
         // Calculate actual GM position (in fat pixel space)
@@ -4119,13 +4010,13 @@ function updatePreviewWithPositioning() {
 }
 
 function drawQuadToBuffer(quadIndex, gmX, gmY) {
-    const quad = currentSprite.sprite[quadIndex];
+    const quad = currentSprite.parts[quadIndex];
     if (!quad || !quad.imageData || !quad.imageData[currentFrame]) return;
 
     // Get magnification settings
-    const xDouble = currentSprite.sprite[0].xDouble;
-    const yDouble = currentSprite.sprite[0].yDouble;
-    const isMultiColor = quad.isMultiColor;
+    const xDouble = currentSprite.xDouble;
+    const yDouble = currentSprite.yDouble;
+    const isMultiColor = currentSprite.isMultiColor;
 
     // Convert GM coords (fat pixel space) to screen coords
     // screenX = (gmX - 12) * 2, screenY = gmY - 50
@@ -4213,7 +4104,7 @@ function drawQuadToBuffer(quadIndex, gmX, gmY) {
 }
 
 function isQuadBlank(quadIndex) {
-    const quad = currentSprite.sprite[quadIndex];
+    const quad = currentSprite.parts[quadIndex];
     if (!quad || !quad.imageData || !quad.imageData[currentFrame]) return true;
 
     const imageData = quad.imageData[currentFrame];
@@ -4225,8 +4116,8 @@ function isQuadBlank(quadIndex) {
 
 function drawNumberedBox(quadIndex, screenX, screenY) {
     // Get magnification settings
-    const xDouble = currentSprite.sprite[0].xDouble;
-    const yDouble = currentSprite.sprite[0].yDouble;
+    const xDouble = currentSprite.xDouble;
+    const yDouble = currentSprite.yDouble;
 
     // Box dimensions based on magnification
     const boxWidth = xDouble ? 48 : 24;   // 24 * 2 when x doubled
@@ -4285,24 +4176,16 @@ function setPixel(x, y, color) {
 function drawQuadBorder(quadIndex, color = c64Palette.white, screenX = null, screenY = null) {
     if (!currentSprite || !previewScreen) return;
 
-    const header = currentSprite.sprite[0];
+    const header = currentSprite.header;
     const xDouble = header.xDouble ? 2 : 1;
     const yDouble = header.yDouble ? 2 : 1;
 
     // Calculate screen coordinates if not provided
-    // xPosition is always in fat pixel space (normalized by gmSprite at load time)
+    // Sprite positions are in fat pixels across, in both colour modes
     if (screenX === null || screenY === null) {
-        let qx = 0, qy = 0;
-        if (quadIndex > 0) {
-            const quad = currentSprite.sprite[quadIndex];
-            qx = quad.xPosition;
-            qy = quad.yPosition;
-        }
-
-        const baseGmX = (header.xPosition || 0) + 12;
-        const baseGmY = (header.yPosition || 0) + 50;
-        screenX = (baseGmX + qx - 12) * 2;
-        screenY = baseGmY + qy - 50;
+        const part = currentSprite.parts[quadIndex];
+        screenX = (currentSprite.x + part.offsetX) * 2;
+        screenY = currentSprite.y + part.offsetY;
     }
 
     // Quad size in screen pixels (always 12 fat pixels wide)
@@ -4324,7 +4207,7 @@ function drawPositioningBoundingBox() {
     const q = positioningMode.currentQuad;
     const pos = positioningMode.positions[q];
 
-    // Positions are always in fat pixel space (normalized by gmSprite at load time)
+    // Positions are always in fat pixel space (normalized by SpriteGroup at load time)
     let gmX, gmY;
 
     if (q === 0) {
@@ -4348,24 +4231,16 @@ function drawPositioningBoundingBox() {
 function drawPulsingQuadBorder(quadIndex, screenX = null, screenY = null) {
     if (!currentSprite || !previewScreen) return;
 
-    const header = currentSprite.sprite[0];
+    const header = currentSprite.header;
     const xDouble = header.xDouble ? 2 : 1;
     const yDouble = header.yDouble ? 2 : 1;
 
     // Calculate screen coordinates if not provided
-    // xPosition is always in fat pixel space (normalized by gmSprite at load time)
+    // Sprite positions are in fat pixels across, in both colour modes
     if (screenX === null || screenY === null) {
-        let qx = 0, qy = 0;
-        if (quadIndex > 0) {
-            const quad = currentSprite.sprite[quadIndex];
-            qx = quad.xPosition;
-            qy = quad.yPosition;
-        }
-
-        const baseGmX = (header.xPosition || 0) + 12;
-        const baseGmY = (header.yPosition || 0) + 50;
-        screenX = (baseGmX + qx - 12) * 2;
-        screenY = baseGmY + qy - 50;
+        const part = currentSprite.parts[quadIndex];
+        screenX = (currentSprite.x + part.offsetX) * 2;
+        screenY = currentSprite.y + part.offsetY;
     }
 
     // Box dimensions based on magnification (always 12 fat pixels wide)

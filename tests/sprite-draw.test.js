@@ -159,10 +159,10 @@ describe('sprite-maker — color slot painting matches the slot the user picked'
             syncToSprite();
 
             const bytes = serializeSprite();
-            const reloaded = new gmSprite(bytes);
+            const reloaded = new SpriteGroup(bytes);
             currentSprite = reloaded;
             // Palette now lives on the sprite — no separate copy to restore.
-            rawBytesToPixelData(reloaded.sprite[0].imageData[0]);
+            rawBytesToPixelData(reloaded.parts[0].imageData[0]);
             updateFatBits();
             return document.querySelector('#fatbits td[data-x="0"][data-y="0"]').style.backgroundColor;
         });
@@ -273,7 +273,7 @@ describe('sprite-maker — hi-res color swatch updates the actual foreground col
             document.querySelectorAll('.color-swatch')[9].click();
             const ctx = document.getElementById('preview').getContext('2d');
             const p = ctx.getImageData(pos.x, pos.y, 1, 1).data;
-            return { r: p[0], g: p[1], b: p[2], gmColor1: currentSprite._gmColor1 };
+            return { r: p[0], g: p[1], b: p[2], gmColor1: currentSprite.getColor(1) };
         }, before);
 
         // Same pixel position should now show a different color
@@ -404,21 +404,20 @@ describe('sprite-maker — palette is sprite-wide (subsprite edits go to canonic
 
             // Re-parse the serialised bytes to confirm the change survives roundtrip.
             const bytes = serializeSprite();
-            const reloaded = new gmSprite(bytes);
+            const reloaded = new SpriteGroup(bytes);
 
             return {
                 spriteColor3:      currentSprite.getColor(3),
                 reloadedColor3:    reloaded.getColor(3),
-                // Subquad colour fields should be normalized to the canonical palette,
-                // so reading quad 1's stored colour also reflects the change.
-                reloadedQuad1Col3: reloaded.sprite[1]._gmColor3,
+                // The file repeats the colours in each part's record: byte 8 is Color 3.
+                savedPart2Color3:  bytes[5 + reloaded.parts[0].recordSize + 8],
                 expected:          newColour
             };
         });
 
         expect(result.spriteColor3).toBe(result.expected);
         expect(result.reloadedColor3).toBe(result.expected);
-        expect(result.reloadedQuad1Col3).toBe(result.expected);
+        expect(result.savedPart2Color3).toBe(result.expected);
         await page.close();
     });
 });

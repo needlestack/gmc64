@@ -2,7 +2,7 @@
 //
 // === ARCHITECTURE ===
 // gmMusic parses GameMaker music files and provides playback via Web Audio API.
-// Each music instance is independent, matching how gmSprite/gmScene/gmSound work.
+// Each music instance is independent, matching how SpriteGroup/gmScene/gmSound work.
 // Songs have 3 channels, each with its own instrument and note sequence.
 //
 // === PERFORMANCE-OPTIMIZED PLAYBACK ===
