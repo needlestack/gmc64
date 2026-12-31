@@ -23,6 +23,8 @@
   only its own. Sprite 1 used to report a hit when any piece touched, and the
   other pieces never did. A piece replaced with another sprite (e.g. blank) no
   longer collides as part of the whole.
+- Multi-part sprites load correctly from GameMaker programs that store print text
+  between a sprite's pieces. The text used to be read as part of the sprite.
 - File names keep a leading space (" Y O U/PRG"). It used to be trimmed off,
   renaming the file on its next save.
 - Disk images with a per-sector error block (175,531 or 197,376 bytes), common

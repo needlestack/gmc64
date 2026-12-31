@@ -460,3 +460,81 @@ describe('gmParser - media types', () => {
         expect(scenes.length).toBeGreaterThan(0);
     });
 });
+
+describe('gmParser - print text stored between the pieces of a multi-part sprite', () => {
+    // GameMaker can leave print strings anywhere in the data section, including between
+    // two pieces of one sprite, and strings have no pointer-table entry. Sizing a piece by
+    // the distance to the next pointer entry therefore swept the text in, and it was read
+    // as the next piece's header (found in TGAH's heroe1). Our serializer writes all
+    // strings after the media, so no file gmc64 saves has this layout: it is built here by
+    // moving a string within a serialized copy of GMC64I.
+    const OFFSET = 0x3D90;       // address the data section ends at
+    const STRING_SIZE = 20;      // a print string's fixed length
+
+    // Move the first print string to just before SAUCER's second piece. The data section
+    // keeps its length, so only the pointers to what moved need to change.
+    function movePrintTextIntoSaucer(prg) {
+        const out = new Uint8Array(prg);
+        const programEnd = 523 + 4 * parseProgramData(prg).instructions.length;
+        const dataEnd = prg.length - 624;   // file position; 624 bytes follow the data
+        const get = (lo, hi) => prg[lo] + (prg[hi] << 8) - OFFSET + dataEnd;   // -> file position
+        const put = (lo, hi, pos) => {
+            const addr = pos - dataEnd + OFFSET;
+            out[lo] = addr & 0xFF;
+            out[hi] = addr >> 8;
+        };
+
+        // Every pointer in the file, as [low byte position, high byte position]
+        const media = [];
+        for (let p = dataEnd + 542 - 2; prg[p] + prg[p + 1] > 0; p -= 2) media.push([p, p + 1]);
+        const strings = [], prints = [];
+        for (let i = 523; i < programEnd; i += 4) {
+            if (prg[i + 2] === 0x3B) prints.push([i + 1, i + 3]);
+            if (prg[i + 2] === 0x3B || prg[i + 2] === 0x2B) strings.push([i + 1, i + 3]);
+        }
+
+        const nameAt = (ptr) => decodeString(prg.slice(get(...ptr), get(...ptr) + 6));
+        const saucer = media.findIndex((ptr) => nameAt(ptr).toUpperCase() === 'SAUCER');
+        const to = get(...media[saucer + 1]);
+        expect(nameAt(media[saucer + 1]).toUpperCase()).toBe('-SAUCE');
+        const from = get(...prints[0]);
+        expect(from).toBeGreaterThan(to);
+
+        out.set(prg.slice(from, from + STRING_SIZE), to);
+        out.set(prg.slice(to, from), to + STRING_SIZE);
+        for (const ptr of [...media, ...strings]) {
+            const pos = get(...ptr);
+            if (pos === from) put(...ptr, to);
+            else if (pos >= to && pos < from) put(...ptr, pos + STRING_SIZE);
+        }
+        return out;
+    }
+
+    test('every piece keeps its own header and pixels', () => {
+        currentDisk = new D64(new Uint8Array(readFileSync(join(DISKS_DIR, 'gmc64-test.d64'))));
+        const program = parseProgramData(currentDisk.readFile('GMC64I/PRG'));
+        // GMC64I prints no text of its own, so give it a line to move
+        program.instructions.unshift({ label: 0, arg1: 0, opcode: 0x3B, arg2: 0,
+            instructionName: 'print text between pieces', printBytes: encodeString('text between pieces', STRING_SIZE) });
+        const plain = serializeProgram(program);
+        const moved = movePrintTextIntoSaucer(plain);
+        expect(moved).not.toEqual(plain);
+
+        const want = parseProgramData(plain), got = parseProgramData(moved);
+        // Same listing, print text included: the pointers were moved correctly
+        expect(getInstructionList(got)[0]).toMatch(/text between pieces/i);
+        expect(getInstructionList(got)).toEqual(getInstructionList(want));
+        expect(getMediaStoreSummary(got)).toEqual(getMediaStoreSummary(want));
+
+        const saucerIn = (pd) => pd.mediaStore.find(m => m && m.sprite && m.name.toUpperCase() === 'SAUCER');
+        const a = saucerIn(want), b = saucerIn(got);
+        expect(b.sprite.sprite.length).toBe(4);
+        // From byte 5: the first 5 bytes are just whatever precedes the sprite in the file
+        expect(Array.from(b.spriteFileData.slice(5))).toEqual(Array.from(a.spriteFileData.slice(5)));
+        for (let q = 0; q < 4; q++) {
+            expect([b.sprite.sprite[q].xPosition, b.sprite.sprite[q].yPosition])
+                .toEqual([a.sprite.sprite[q].xPosition, a.sprite.sprite[q].yPosition]);
+            expect(b.sprite.getFrame(q, 0)).toEqual(a.sprite.getFrame(q, 0));
+        }
+    });
+});
