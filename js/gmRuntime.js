@@ -2173,15 +2173,32 @@ class gmVM {
      * @returns {boolean} True if any non-transparent sprite pixel overlaps scene color 2 or 3
      */
     checkSpriteHitSceneColors(spriteIndex) {
+        // Each slot tests only its own quad, as real GameMaker does: every quad of a
+        // multi-part sprite is its own hardware sprite with its own collision. So the
+        // parent slot tests quad 0 only, and a subsprite slot tests its quad of the
+        // parent sprite (at the parent's position, frame and visibility). A subsprite
+        // slot that has been given another sprite (e.g. "sprite 2 is blank") has its own
+        // spriteInstance and tests that instead, so a hidden piece stops colliding.
+        // Measured on GameMaker 1.0 in VICE with a probe program: 193 of 193 positions
+        // agree (moonman/probe in gmc64-games). The old code tested every quad from the
+        // parent slot and nothing from subsprite slots. getHitboxes() follows the same
+        // rule for sprite-vs-sprite collisions.
         const slot = this.sprites[spriteIndex];
-        if (!slot.visible || !slot.spriteInstance) return false;
+        let owner = slot, quad = 0;
+        if (!slot.spriteInstance) {
+            if (!slot.isSubsprite || slot.parentSlotIdx < 0) return false;
+            owner = this.sprites[slot.parentSlotIdx];
+            quad = slot.quadIndex;
+        }
+        if (!owner || !owner.visible || !owner.spriteInstance) return false;
 
-        const gmSprite = slot.spriteInstance;
-        const frameIndex = slot.animFrame || 0;
+        const gmSprite = owner.spriteInstance;
+        if (quad >= gmSprite.sprite.length) return false;
+        const frameIndex = owner.animFrame || 0;
 
         // Get sprite position in GM coordinates
-        const gmX = Math.floor(slot.x);
-        const gmY = Math.floor(slot.y);
+        const gmX = Math.floor(owner.x);
+        const gmY = Math.floor(owner.y);
 
         // Get the current scene
         const scene = this.scenes[this.activeScene];
@@ -2193,50 +2210,47 @@ class gmVM {
         const spriteWidthGm = 12 * xDouble;
         const spriteHeightGm = 21 * yDouble;
 
-        // Check each quad of the sprite
-        for (let quad = 0; quad < gmSprite.sprite.length; quad++) {
-            const frame = gmSprite.getFrame(quad, frameIndex);
-            if (!frame) continue;
+        const frame = gmSprite.getFrame(quad, frameIndex);
+        if (!frame) return false;
 
-            // Calculate quad's GM position
-            let quadGmX = gmX;
-            let quadGmY = gmY;
-            if (quad > 0) {
-                const spriteData = gmSprite.sprite[quad];
-                quadGmX += spriteData.xPosition;
-                quadGmY += spriteData.yPosition;
-            }
+        // Calculate quad's GM position (subsprite quads carry an offset from the parent)
+        let quadGmX = gmX;
+        let quadGmY = gmY;
+        if (quad > 0) {
+            const spriteData = gmSprite.sprite[quad];
+            quadGmX += spriteData.xPosition;
+            quadGmY += spriteData.yPosition;
+        }
 
-            // Iterate over sprite pixels in GM coordinate space
-            for (let gmOffsetY = 0; gmOffsetY < spriteHeightGm; gmOffsetY++) {
-                const pixelGmY = (quadGmY + gmOffsetY) & 0xFF;
-                // Check if in visible Y range (50-249)
-                if (pixelGmY < 50 || pixelGmY >= 250) continue;
+        // Iterate over sprite pixels in GM coordinate space
+        for (let gmOffsetY = 0; gmOffsetY < spriteHeightGm; gmOffsetY++) {
+            const pixelGmY = (quadGmY + gmOffsetY) & 0xFF;
+            // Check if in visible Y range (50-249)
+            if (pixelGmY < 50 || pixelGmY >= 250) continue;
 
-                const sceneY = pixelGmY - 50;
-                const frameY = gmOffsetY;
+            const sceneY = pixelGmY - 50;
+            const frameY = gmOffsetY;
 
-                for (let gmOffsetX = 0; gmOffsetX < spriteWidthGm; gmOffsetX++) {
-                    const pixelGmX = (quadGmX + gmOffsetX) & 0xFF;
-                    // Check if in visible X range (12-171)
-                    if (pixelGmX < 12 || pixelGmX >= 172) continue;
+            for (let gmOffsetX = 0; gmOffsetX < spriteWidthGm; gmOffsetX++) {
+                const pixelGmX = (quadGmX + gmOffsetX) & 0xFF;
+                // Check if in visible X range (12-171)
+                if (pixelGmX < 12 || pixelGmX >= 172) continue;
 
-                    // Convert to scene coordinates (160x200 fat pixels)
-                    const sceneX = pixelGmX - 12;
+                // Convert to scene coordinates (160x200 fat pixels)
+                const sceneX = pixelGmX - 12;
 
-                    // Check if this sprite pixel is non-transparent
-                    const frameX = gmOffsetX * 2; // Frame is in 320 space
-                    if (frameX >= frame.width || frameY >= frame.height) continue;
+                // Check if this sprite pixel is non-transparent
+                const frameX = gmOffsetX * 2; // Frame is in 320 space
+                if (frameX >= frame.width || frameY >= frame.height) continue;
 
-                    const srcIdx = (frameY * frame.width + frameX) * 4;
-                    const alpha = frame.pixels[srcIdx + 3];
-                    if (alpha === 0) continue; // Transparent, skip
+                const srcIdx = (frameY * frame.width + frameX) * 4;
+                const alpha = frame.pixels[srcIdx + 3];
+                if (alpha === 0) continue; // Transparent, skip
 
-                    // Check scene pixel's color index (0-3)
-                    const colorIndex = scene.getPixel(sceneX, sceneY);
-                    if (colorIndex === 2 || colorIndex === 3) {
-                        return true; // Hit color slot 2 or 3
-                    }
+                // Check scene pixel's color index (0-3)
+                const colorIndex = scene.getPixel(sceneX, sceneY);
+                if (colorIndex === 2 || colorIndex === 3) {
+                    return true; // Hit color slot 2 or 3
                 }
             }
         }

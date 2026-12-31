@@ -18,6 +18,11 @@
 ### Fixed
 - Clearing a sprite can now be undone and redone in one step, even with a custom palette.
   Undo also brings back its file name, and the right colour rows for a hi-res sprite.
+- Each piece of a multi-part sprite now detects scene colours 2/3 on its own, as
+  in GameMaker: "sprite 2 hit clr2/3" tests sprite 2's piece, and sprite 1 tests
+  only its own. Sprite 1 used to report a hit when any piece touched, and the
+  other pieces never did. A piece replaced with another sprite (e.g. blank) no
+  longer collides as part of the whole.
 - File names keep a leading space (" Y O U/PRG"). It used to be trimmed off,
   renaming the file on its next save.
 - Disk images with a per-sector error block (175,531 or 197,376 bytes), common

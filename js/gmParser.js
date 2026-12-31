@@ -294,7 +294,17 @@ function parseProgramData(fileData) {
         if (!pointerInfo) continue;
 
         const dataStart = pointerInfo.ptr;
-        const size = actualSizeByDataStart[dataStart] || 0;
+        // Each entry declares its own size at header bytes 15-16 (32 + totalFrames * 64), the
+        // same field gmSprite reads totalFrames from. Trust it over the gap to the next pointer
+        // entry: print strings and comments live in the data section too but have no pointer
+        // entry, so the gap can include them. Composed multi-quad sprites expect each quad's
+        // subheader to follow the previous quad's frames directly -- the gap let TGAH's heroe1
+        // drag ~270 bytes of print text along, read as its second quad's header. The gap still
+        // caps the size against a corrupt header.
+        const gap = actualSizeByDataStart[dataStart] || 0;
+        const declared = decode16bit(fileData[dataStart + 15], fileData[dataStart + 16]);
+        const size = (declared >= 32 && (declared - 32) % 64 === 0 && (gap === 0 || declared <= gap))
+            ? declared : gap;
         const name = decodeString(fileData.slice(dataStart, dataStart + 6));
         const spriteNum = (fileData[dataStart + 22] || 0) + 1;  // Which quad (1=main, 2-4=sub)
         const numSprites = (fileData[dataStart + 14] & 0x03) + 1;  // Total quads in multi-part

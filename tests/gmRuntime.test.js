@@ -545,4 +545,48 @@ describe('gmRuntime - collision detection', () => {
         }
         expect(vm.score[0]).toBeGreaterThan(0);
     });
+
+    // Sprite vs scene colors 2/3 is tested per quad, as on real GameMaker (measured
+    // with a probe program in VICE): each quad of a multi-part sprite is its own
+    // hardware sprite, so "sprite N hit clr2/3" for the parent slot tests quad 0 only
+    // and each subsprite slot tests its own quad. The old code tested every quad from
+    // the parent slot and nothing from the subsprite slots.
+    // Method: blank the scene, then paint one scene pixel at a time under the 4-quad
+    // SAUCER and record which slots report a hit.
+    test('multi-part sprite: each quad slot reports its own scene-color hits', () => {
+        const { vm } = loadProgram(disk, 'GMC64I/PRG');
+        runSteps(vm, 200);   // past setup, so a scene is showing
+        // Put SAUCER (GMC64I's 4-quad sprite) in slots 0-3 the way a program does:
+        // "sprite 1 is SAUCER", then "sprite 2/3/4 is -SAUCE" for its quads.
+        const main = vm.mediaStore.findIndex((m) => m && m.type === 'sprite' && m.name.trim().toLowerCase() === 'saucer');
+        const subs = vm.mediaStore.map((m, i) => (m && m.parentMediaIndex === main ? i : -1)).filter((i) => i >= 0);
+        expect(main).toBeGreaterThan(0);
+        expect(subs.length).toBe(3);
+        vm.executeInstruction({ opcode: 0x27, arg1: 0, arg2: main });
+        subs.forEach((m, k) => vm.executeInstruction({ opcode: 0x27, arg1: k + 1, arg2: m }));
+        const parent = 0;
+        vm.sprites[0].x = 60; vm.sprites[0].y = 100; vm.sprites[0].visible = true;
+        const slots = [parent, parent + 1, parent + 2, parent + 3];
+        expect(slots.slice(1).every((i) => vm.sprites[i].isSubsprite)).toBe(true);
+
+        const scene = vm.scenes[vm.activeScene];
+        for (let y = 0; y < 200; y++) for (let x = 0; x < 160; x++) scene.setPixel(x, y, 0);
+        const p = vm.sprites[parent];
+        const x0 = Math.floor(p.x) - 12, y0 = Math.floor(p.y) - 50;   // GM coords -> scene coords
+        const firedBy = slots.map(() => 0);
+        let subWithoutParent = 0;
+        // SAUCER is magnified with its quads side by side (24 GM units apart), so the
+        // scan covers 4 x 24 wide and 42 high
+        for (let y = y0 - 2; y < y0 + 46; y++) for (let x = x0 - 2; x < x0 + 100; x++) {
+            if (x < 0 || x >= 160 || y < 0 || y >= 200) continue;
+            scene.setPixel(x, y, 2);
+            const hits = slots.map((i) => vm.checkSpriteHitSceneColors(i));
+            scene.setPixel(x, y, 0);
+            hits.forEach((h, k) => { if (h) firedBy[k]++; });
+            if (!hits[0] && hits.slice(1).some(Boolean)) subWithoutParent++;
+        }
+        // every quad slot sees its own pixels, and quads 1-3 are hit where quad 0 isn't
+        expect(firedBy.every((n) => n > 0)).toBe(true);
+        expect(subWithoutParent).toBeGreaterThan(0);
+    });
 });
