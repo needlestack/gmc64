@@ -23,6 +23,17 @@
   only its own. Sprite 1 used to report a hit when any piece touched, and the
   other pieces never did. A piece replaced with another sprite (e.g. blank) no
   longer collides as part of the whole.
+- Multi-part sprites behave as in GameMaker when a program changes, clears or replaces their
+  pieces one at a time. Checked against 110 recordings of the original. A piece now carries on by
+  itself when its main sprite is replaced, for example, and showing a sprite that is already
+  showing no longer restarts its animation or resets its color.
+- Clearing a sprite keeps its speed, direction and animation speed, as in GameMaker, so a sprite
+  put back afterwards carries on moving.
+- Sprite colors 2 and 3 are shared by all sprites on screen, as on a real C64. Each sprite used to
+  show its own, so some games had wrong colors: the aliens in ALIENS, for example.
+- A program can use only some pieces of a multi-part sprite. Deleting a piece's line in the editor
+  used to make a program that couldn't be opened again.
+- Programs with missing or damaged sprite data open, with a message naming what is missing.
 - Multi-part sprites load correctly from GameMaker programs that store print text
   between a sprite's pieces. The text used to be read as part of the sprite.
 - Sprite maker names the pieces of a multi-part sprite as GameMaker does ("-SAUCE",

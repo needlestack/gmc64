@@ -147,7 +147,8 @@ export async function bootstrap({ withRuntime = false, codeRoot = null } = {}) {
         parseProgramData: globalThis.parseProgramData,
         serializeProgram: globalThis.serializeProgram,
         buildAST: globalThis.buildAST,
-        isMarkerEntry: globalThis.isMarkerEntry,
+        spriteAsset: globalThis.spriteAsset,
+        partsOfSprite: globalThis.partsOfSprite,
         gmVM: globalThis.gmVM,       // undefined unless withRuntime
         MockScreen,
     };

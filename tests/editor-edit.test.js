@@ -198,8 +198,8 @@ describe('editor — re-selecting an asset picks up its current on-disk version'
             const displayName = getAssetDisplayName(sprFile);
 
             // First add — fresh entry in mediaStore.
-            const firstIdx = findOrAddToMediaStore(sprFile, displayName, 'spriteName');
-            const firstBytes = Array.from(currentProgramData.mediaStore[firstIdx].spriteFileData);
+            const [firstIdx] = findOrAddToMediaStore(sprFile, displayName, 'spriteName');
+            const firstBytes = Array.from(currentProgramData.mediaStore[firstIdx].record);
 
             // Simulate the user saving a new version of the same sprite from
             // sprite-maker: mutate the raw bytes on the underlying D64.
@@ -211,8 +211,8 @@ describe('editor — re-selecting an asset picks up its current on-disk version'
             gmDisk.disk.writeFile(sprFile, newBytes, D64.FILE_TYPE_PRG);
 
             // Re-pick the same sprite via the same code path the asset picker uses.
-            const secondIdx = findOrAddToMediaStore(sprFile, displayName, 'spriteName');
-            const secondBytes = Array.from(currentProgramData.mediaStore[secondIdx].spriteFileData);
+            const [secondIdx] = findOrAddToMediaStore(sprFile, displayName, 'spriteName');
+            const secondBytes = Array.from(currentProgramData.mediaStore[secondIdx].record);
 
             return {
                 sameIndex: firstIdx === secondIdx,
@@ -228,141 +228,78 @@ describe('editor — re-selecting an asset picks up its current on-disk version'
     });
 });
 
-describe('editor — changing a multi-quad sprite replaces marker lines instead of stacking them', () => {
-    // Helper that runs entirely in-page: builds a mediaStore + two-line program
-    // for "sprite 1 is FOO" + "sprite 2 is -FOO", then simulates the user
-    // re-picking via the asset picker to swap FOO with a different multi-quad
-    // sprite BAR. The UX we want: the second line becomes "sprite 2 is -BAR",
-    // not an orphan beneath a freshly-inserted "sprite 2 is -BAR".
-    async function setupTwoQuadProgramAndSwap(page, { oldQuads, newQuads }) {
-        return page.evaluate(({ oldQuads, newQuads }) => {
-            // Build two fake multi-quad sprite entries. handleMultiQuadSprite
-            // only reads entry.sprite.parts.length and entry.name.
-            const fakeSprite = (n) => ({ parts: new Array(n).fill({}) });
-            currentProgramData.mediaStore = [null,
-                { name: 'FOO',   type: 'sprite', sprite: fakeSprite(oldQuads), spriteFileData: new Uint8Array(8), quadIndex: 0 },
-                { name: '-FOO',  type: 'sprite', sprite: null, spriteFileData: null, quadIndex: 1 },
-                { name: 'BAR',   type: 'sprite', sprite: fakeSprite(newQuads), spriteFileData: new Uint8Array(8), quadIndex: 0 }
-            ];
-            // For old multi-quad: also seed extra markers if it had more than 2 quads
-            for (let q = 2; q < oldQuads; q++) {
-                currentProgramData.mediaStore.push({ name: '-FOO', type: 'sprite', sprite: null, spriteFileData: null, quadIndex: q });
-            }
-            const fooIdx = 1, fooMark1Idx = 2, barIdx = 3;
+describe('editor — picking a multi-part sprite writes a line for each part', () => {
+    // Runs in the page: a program that shows FOO (oldParts parts) from sprite 1 on, with `extra`
+    // lines spliced in, then BAR (newParts) picked for the first line.
+    // Returns the lines afterwards as "slot name#part", or "blank".
+    const swap = (page, { oldParts, newParts, insert = [] }) => page.evaluate(({ oldParts, newParts, insert }) => {
+        const SPRITE_IS = 0x27;
+        const assets = (name, parts) => {
+            const group = SpriteGroup.createBlank({ name });
+            group.setPartCount(parts);
+            return group.records().map(spriteAsset);
+        };
+        currentProgramData.mediaStore = [null, ...assets('foo', oldParts), ...assets('bar', newParts)];
+        const line = (slot, index) => ({ opcode: SPRITE_IS, arg1: slot, arg2: index, label: 0, instructionName: '' });
+        const lines = Array.from({ length: oldParts }, (_, p) => line(p, 1 + p));
+        for (const [at, what] of insert) {
+            lines.splice(at, 0, what === 'blank' ? { opcode: 0, arg1: 0, arg2: 0, label: 0, instructionName: '' } : line(...what));
+        }
+        currentProgramData.instructions = lines;
 
-            // Find the opcode for "sprite N is NAME" (0x27 in GM).
-            const SPRITE_IS_OP = 0x27;
-            // Build the program: a sprite-assignment for each quad of FOO.
-            currentProgramData.instructions = [
-                { opcode: SPRITE_IS_OP, arg1: 1, arg2: fooIdx, label: 0, instructionName: 'sprite 1 is foo' },
-                { opcode: SPRITE_IS_OP, arg1: 2, arg2: fooMark1Idx, label: 0, instructionName: 'sprite 2 is -foo' }
-            ];
-            // For 3/4-quad old sprites, include the extra marker lines.
-            for (let q = 2; q < oldQuads; q++) {
-                currentProgramData.instructions.push({
-                    opcode: SPRITE_IS_OP, arg1: 1 + q,
-                    arg2: 3 + (q - 1),  // matches marker indices we pushed above
-                    label: 0, instructionName: `sprite ${1 + q} is -foo`
-                });
-            }
-
-            // Simulate user picking BAR: selectAsset rewrites arg2 then calls handleMultiQuadSprite.
-            currentProgramData.instructions[0].arg2 = barIdx;
-            handleMultiQuadSprite(currentProgramData.instructions[0], barIdx, 0);
-
-            return currentProgramData.instructions.map(i => ({
-                arg1: i.arg1,
-                arg2: i.arg2,
-                opcode: i.opcode,
-                targetName: currentProgramData.mediaStore[i.arg2]?.name
-            }));
-        }, { oldQuads, newQuads });
-    }
-
-    test('swapping 2-quad → 2-quad replaces the marker line in place', async () => {
-        const page = await openEditorWithProgram();
-        const instrs = await setupTwoQuadProgramAndSwap(page, { oldQuads: 2, newQuads: 2 });
-
-        expect(instrs).toHaveLength(2);                  // No new line inserted
-        expect(instrs[0].targetName).toBe('BAR');        // Main is BAR
-        expect(instrs[1].targetName).toBe('-BAR');       // Marker is for BAR, not -FOO
-        await page.close();
-    });
-
-    test('swapping 4-quad → 2-quad trims excess marker lines', async () => {
-        const page = await openEditorWithProgram();
-        const instrs = await setupTwoQuadProgramAndSwap(page, { oldQuads: 4, newQuads: 2 });
-
-        expect(instrs).toHaveLength(2);
-        expect(instrs[1].targetName).toBe('-BAR');
-        await page.close();
-    });
-
-    test('swapping 2-quad → 3-quad replaces existing and inserts the rest', async () => {
-        const page = await openEditorWithProgram();
-        const instrs = await setupTwoQuadProgramAndSwap(page, { oldQuads: 2, newQuads: 3 });
-
-        expect(instrs).toHaveLength(3);
-        expect(instrs[1].targetName).toBe('-BAR');
-        expect(instrs[2].targetName).toBe('-BAR');
-        await page.close();
-    });
-
-    test('blank lines inside the marker group are consumed (GM blanks halt execution, so they were debris)', async () => {
-        const page = await openEditorWithProgram();
-        const instrs = await page.evaluate(() => {
-            const fakeSprite = (n) => ({ parts: new Array(n).fill({}) });
-            currentProgramData.mediaStore = [null,
-                { name: 'FOO',   type: 'sprite', sprite: fakeSprite(2), spriteFileData: new Uint8Array(8), quadIndex: 0 },
-                { name: '-FOO',  type: 'sprite', sprite: null, spriteFileData: null, quadIndex: 1 },
-                { name: 'BAR',   type: 'sprite', sprite: fakeSprite(2), spriteFileData: new Uint8Array(8), quadIndex: 0 }
-            ];
-            const SPRITE_IS_OP = 0x27;
-            currentProgramData.instructions = [
-                { opcode: SPRITE_IS_OP, arg1: 1, arg2: 1, label: 0, instructionName: 'sprite 1 is foo' },
-                { opcode: 0x00, arg1: 0, arg2: 0, label: 0, instructionName: '' },  // BLANK inside group
-                { opcode: SPRITE_IS_OP, arg1: 2, arg2: 2, label: 0, instructionName: 'sprite 2 is -foo' }
-            ];
-            currentProgramData.instructions[0].arg2 = 3;
-            handleMultiQuadSprite(currentProgramData.instructions[0], 3, 0);
-            return currentProgramData.instructions.map(i => ({
-                opcode: i.opcode,
-                arg1: i.arg1, arg2: i.arg2,
-                targetName: currentProgramData.mediaStore[i.arg2]?.name
-            }));
+        const bar = Array.from({ length: newParts }, (_, p) => 1 + oldParts + p);
+        lines[0].arg2 = bar[0];
+        updatePartLines(0, bar);
+        return lines.map(l => {
+            const asset = currentProgramData.mediaStore[l.arg2];
+            return l.opcode === 0 ? 'blank' : `${l.arg1 + 1} ${asset.name.trim()}#${asset.sprite.partIndex + 1}`;
         });
+    }, { oldParts, newParts, insert });
 
-        // Blank consumed: the group is now compact below the main line.
-        expect(instrs).toHaveLength(2);
-        expect(instrs[0].targetName).toBe('BAR');
-        expect(instrs[1].targetName).toBe('-BAR');
+    test.each([
+        ['2 parts → 2: the part line is replaced, not stacked', { oldParts: 2, newParts: 2 }, ['1 bar#1', '2 -bar#2']],
+        ['4 parts → 2: the extra lines go', { oldParts: 4, newParts: 2 }, ['1 bar#1', '2 -bar#2']],
+        ['2 parts → 1: the part line goes', { oldParts: 2, newParts: 1 }, ['1 bar#1']],
+        ['1 part → 4: lines are added', { oldParts: 1, newParts: 4 }, ['1 bar#1', '2 -bar#2', '3 -bar#3', '4 -bar#4']],
+        ['a blank line among the old parts goes too', { oldParts: 3, newParts: 2, insert: [[2, 'blank']] }, ['1 bar#1', '2 -bar#2']],
+        ['a blank line and other sprites after them stay', { oldParts: 2, newParts: 2, insert: [[2, 'blank'], [3, [4, 1]]] },
+            ['1 bar#1', '2 -bar#2', 'blank', '5 foo#1']],
+        ['a single sprite on the next slot stays', { oldParts: 1, newParts: 1, insert: [[1, [1, 1]]] }, ['1 bar#1', '2 foo#1']],
+    ])('%s', async (_, setup, want) => {
+        const page = await openEditorWithProgram();
+        expect(await swap(page, setup)).toEqual(want);
         await page.close();
     });
 
-    test('blank lines AFTER the marker group (not inside it) are preserved', async () => {
-        const page = await openEditorWithProgram();
-        const instrs = await page.evaluate(() => {
-            const fakeSprite = (n) => ({ parts: new Array(n).fill({}) });
-            currentProgramData.mediaStore = [null,
-                { name: 'FOO',   type: 'sprite', sprite: fakeSprite(2), spriteFileData: new Uint8Array(8), quadIndex: 0 },
-                { name: '-FOO',  type: 'sprite', sprite: null, spriteFileData: null, quadIndex: 1 },
-                { name: 'BAR',   type: 'sprite', sprite: fakeSprite(2), spriteFileData: new Uint8Array(8), quadIndex: 0 }
-            ];
-            const SPRITE_IS_OP = 0x27;
-            currentProgramData.instructions = [
-                { opcode: SPRITE_IS_OP, arg1: 1, arg2: 1, label: 0, instructionName: 'sprite 1 is foo' },
-                { opcode: SPRITE_IS_OP, arg1: 2, arg2: 2, label: 0, instructionName: 'sprite 2 is -foo' },
-                { opcode: 0x00, arg1: 0, arg2: 0, label: 0, instructionName: '' },  // BLANK after group
-                { opcode: SPRITE_IS_OP, arg1: 3, arg2: 1, label: 0, instructionName: 'sprite 3 is foo' }
-            ];
-            currentProgramData.instructions[0].arg2 = 3;
-            handleMultiQuadSprite(currentProgramData.instructions[0], 3, 0);
-            return currentProgramData.instructions.map(i => ({ opcode: i.opcode }));
+    // HEROE1's and HEROE2's parts have the same names (GameMaker keeps 5 characters after the "-")
+    test('swapping between sprites whose parts share a name uses the right parts, and exports them', async () => {
+        const page = await openEditorWithProgram({ withRealDisk: true });
+        const result = await page.evaluate(() => {
+            for (const [name, fill] of [['HEROE1', 0x55], ['HEROE2', 0xAA]]) {
+                const group = SpriteGroup.createBlank({ name });
+                group.setPartCount(2);
+                for (const part of group.parts) part.imageData[0].fill(fill);
+                gmDisk.disk.writeFile(name + '/SPR', group.serialize(), D64.FILE_TYPE_PRG);
+            }
+            const line = (slot) => ({ opcode: 0x27, arg1: slot, arg2: 0, label: 0, instructionName: '' });
+            currentProgramData = { instructions: [line(0), line(4)], mediaStore: [null] };
+            const pick = (lineIndex, name) => {
+                const indices = findOrAddToMediaStore(name + '/SPR', name.toLowerCase(), 'spriteName');
+                currentProgramData.instructions[lineIndex].arg2 = indices[0];
+                updatePartLines(lineIndex, indices);
+            };
+            pick(1, 'HEROE1');
+            pick(0, 'HEROE1');
+            pick(0, 'HEROE2');
+            pick(0, 'HEROE2');   // picking again reloads it, which has to find its own parts
+            return {
+                pixels: currentProgramData.instructions.map(i => currentProgramData.mediaStore[i.arg2].record[40]),
+                exported: programToFiles(currentProgramData, 'X').files.filter(f => f.kind === 'sprite')
+                    .map(f => [f.fileName, ...new SpriteGroup(f.data).parts.map(p => p.imageData[0][0])]),
+            };
         });
-
-        // Group becomes 2 lines, then the blank is left intact, then the unrelated sprite-3 line.
-        expect(instrs).toHaveLength(4);
-        expect(instrs[2].opcode).toBe(0x00);  // Blank still there
+        expect(result.pixels).toEqual([0xAA, 0xAA, 0x55, 0x55]);
+        expect(result.exported).toEqual([['HEROE1/SPR', 0x55, 0x55], ['HEROE2/SPR', 0xAA, 0xAA]]);
         await page.close();
     });
 
@@ -393,13 +330,12 @@ describe('editor — changing a multi-quad sprite replaces marker lines instead 
         await page.close();
     });
 
-    test('saving a program with a multi-quad sprite preserves the main sprite name on reload', async () => {
+    test('saving a program with a multi-part sprite preserves its parts\' names on reload', async () => {
         // Regression: the PRG data section stores sprite names in the GM screen-code
         // charset (a-z = 0x01..0x1A) but sprite-maker's serializeSprite wrote them
         // as ASCII. The editor's serializer copied the .SPR bytes straight through
         // for the main entry, so on reload decodeString saw ASCII letters
-        // (out of range) and returned '�'. Markers were unaffected because the
-        // editor's serializer overwrites their name bytes via encodeString.
+        // (out of range) and returned '�'.
         //
         // To exercise the bug we save the .SPR via sprite-maker.html (the
         // buggy path), then load+save+reload through program-editor.html.
@@ -437,19 +373,19 @@ describe('editor — changing a multi-quad sprite replaces marker lines instead 
             currentProgramData = { instructions: [], mediaStore: [null] };
             currentFileData = null;
 
-            const mediaIdx = findOrAddToMediaStore('JETL  /SPR', 'jetl', 'spriteName');
+            const indices = findOrAddToMediaStore('JETL  /SPR', 'jetl', 'spriteName');
             currentProgramData.instructions.push({
-                opcode: 0x27, arg1: 0, arg2: mediaIdx, label: 0,
+                opcode: 0x27, arg1: 0, arg2: indices[0], label: 0,
                 instructionName: 'sprite 1 is jetl'
             });
-            handleMultiQuadSprite(currentProgramData.instructions[0], mediaIdx, 0);
+            updatePartLines(0, indices);
 
             saveToDisk('MYTEST/PRG');
             const savedBytes = gmDisk.loadFile('MYTEST/PRG');
             const reloaded = parseProgramData(savedBytes);
             return {
                 main: reloaded.mediaStore[1]?.name,
-                marker: reloaded.mediaStore[2]?.name
+                part2: reloaded.mediaStore[2]?.name
             };
         });
 
@@ -457,83 +393,8 @@ describe('editor — changing a multi-quad sprite replaces marker lines instead 
         // invariant — see gmParser.js). 'jetl' becomes 'jetl  ', '-jetl'
         // becomes '-jetl '.
         expect(reloadedNames.main).toBe('jetl  ');
-        expect(reloadedNames.marker).toBe('-jetl ');
+        expect(reloadedNames.part2).toBe('-jetl ');
         await edPage.close();
-    });
-
-    test('re-picking a sprite whose old (mangled) main is at a non-end index still produces consecutive marker indices', async () => {
-        // Reproduces the "Save error: instruction references mediaStore[N] but
-        // no entry exists" crash. Scenario: the loaded program has a sprite
-        // entry whose name decoded to unprintable chars (so name-based lookup
-        // can't match the disk file). User re-picks the same sprite from disk
-        // → findOrAddToMediaStore pushes a NEW main at the end of mediaStore.
-        // The OLD markers still sit at their original adjacent indices with
-        // their original (decodable) name. findSubSpriteInMediaStore used to
-        // find them by name and reuse them — but they're NOT adjacent to the
-        // new main, so the serializer (which assumes markers are at mainIdx+1)
-        // hit a hole and threw.
-        const page = await openEditorWithProgram();
-        const result = await page.evaluate(() => {
-            const fakeSprite = (n) => ({ parts: new Array(n).fill({}) });
-            // Mangled main + correctly-named markers at consecutive old indices
-            currentProgramData.mediaStore = [null,
-                { name: '??????', type: 'sprite', sprite: fakeSprite(2), spriteFileData: new Uint8Array(8), quadIndex: 0 },
-                { name: '-JETL ', type: 'sprite', sprite: null, spriteFileData: null, quadIndex: 1 },
-                // Simulate a freshly-loaded JETL added at the END
-                { name: 'JETL  ', type: 'sprite', sprite: fakeSprite(2), spriteFileData: new Uint8Array(8), quadIndex: 0 }
-            ];
-            const SPRITE_IS_OP = 0x27;
-            currentProgramData.instructions = [
-                { opcode: SPRITE_IS_OP, arg1: 1, arg2: 1, label: 0, instructionName: 'sprite 1 is ??????' },
-                { opcode: SPRITE_IS_OP, arg1: 2, arg2: 2, label: 0, instructionName: 'sprite 2 is -jetl' }
-            ];
-
-            // Simulate the re-pick: arg2 rewritten to the new main's index, then the helper runs.
-            const newMainIdx = 3;
-            currentProgramData.instructions[0].arg2 = newMainIdx;
-            handleMultiQuadSprite(currentProgramData.instructions[0], newMainIdx, 0);
-
-            const markerInstr = currentProgramData.instructions[1];
-            return {
-                markerArg2: markerInstr.arg2,
-                markerSits: currentProgramData.mediaStore[markerInstr.arg2]?.quadIndex,
-                isAdjacentToNewMain: markerInstr.arg2 === newMainIdx + 1,
-                mediaStoreLen: currentProgramData.mediaStore.length
-            };
-        });
-
-        // The fresh marker must live at newMainIdx + 1 (whatever new index the
-        // helper picked) — not be the leftover orphan from the old (mangled) main.
-        expect(result.isAdjacentToNewMain).toBe(true);
-        expect(result.markerSits).toBe(1);
-        await page.close();
-    });
-
-    test('swapping multi-quad → single-quad deletes the orphaned marker lines', async () => {
-        const page = await openEditorWithProgram();
-        const instrs = await page.evaluate(() => {
-            const fakeSprite = (n) => ({ parts: new Array(n).fill({}) });
-            currentProgramData.mediaStore = [null,
-                { name: 'FOO',   type: 'sprite', sprite: fakeSprite(2), spriteFileData: new Uint8Array(8), quadIndex: 0 },
-                { name: '-FOO',  type: 'sprite', sprite: null, spriteFileData: null, quadIndex: 1 },
-                { name: 'ARCH',  type: 'sprite', sprite: fakeSprite(1), spriteFileData: new Uint8Array(8), quadIndex: 0 }
-            ];
-            const SPRITE_IS_OP = 0x27;
-            currentProgramData.instructions = [
-                { opcode: SPRITE_IS_OP, arg1: 1, arg2: 1, label: 0, instructionName: 'sprite 1 is foo' },
-                { opcode: SPRITE_IS_OP, arg1: 2, arg2: 2, label: 0, instructionName: 'sprite 2 is -foo' }
-            ];
-            currentProgramData.instructions[0].arg2 = 3;
-            handleMultiQuadSprite(currentProgramData.instructions[0], 3, 0);
-            return currentProgramData.instructions.map(i => ({
-                arg1: i.arg1, arg2: i.arg2,
-                targetName: currentProgramData.mediaStore[i.arg2]?.name
-            }));
-        });
-
-        expect(instrs).toHaveLength(1);                  // The marker line is gone
-        expect(instrs[0].targetName).toBe('ARCH');
-        await page.close();
     });
 });
 

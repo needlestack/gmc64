@@ -4,7 +4,7 @@
  * Run with: node tests/generate-golden-programs.js
  *
  * Golden files capture:
- * - mediaStore summary: [{type, name, quadIndex}, ...]
+ * - mediaStore summary: [{type, name, part}, ...]
  * - instructionList: ["l001 sprite 1 is player", "     goto l005", ...]
  */
 
@@ -95,7 +95,7 @@ for (const progInfo of PROGRAMS) {
             index: i,
             type: entry.type,
             name: entry.name,
-            quadIndex: entry.quadIndex || 0
+            part: entry.sprite?.partIndex ?? 0
         });
     }
 

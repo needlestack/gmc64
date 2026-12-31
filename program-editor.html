@@ -2066,12 +2066,12 @@ function selectAsset(index) {
     const fileName = file.fileName;
     const displayName = getAssetDisplayName(fileName);
 
-    // Snapshot for memory-rollback. New asset binary + (for multi-quad) the
-    // auto-inserted marker lines can push us past the 0000-free limit;
+    // Snapshot for memory-rollback. New asset binary + (for multi-part sprites) the
+    // auto-inserted part lines can push us past the 0000-free limit;
     // pre-computing the cost is awkward (sprite/sound size depends on
     // frames), so we apply optimistically and roll back on overflow.
     //   instructions: deep — selectAsset mutates an existing entry's args
-    //   mediaStore:   shallow — we only ever .push, never mutate-in-place
+    //   mediaStore:   shallow — entries are added or replaced, never mutated
     const insSnap = JSON.parse(JSON.stringify(currentProgramData.instructions));
     const msSnap  = currentProgramData.mediaStore
         ? [...currentProgramData.mediaStore]
@@ -2079,9 +2079,9 @@ function selectAsset(index) {
     const undoLenBefore = undoStack.length;
 
     // Find or add to mediaStore
-    const mediaIndex = findOrAddToMediaStore(fileName, displayName, assetPickerArgType);
+    const mediaIndices = findOrAddToMediaStore(fileName, displayName, assetPickerArgType);
 
-    if (mediaIndex < 0) {
+    if (!mediaIndices) {
         showFlashingMessage('failed to load asset');
         hideAssetPicker();
         return;
@@ -2093,15 +2093,14 @@ function selectAsset(index) {
         saveUndoState();
 
         if (assetPickerArgIndex === 0) {
-            instr.arg1 = mediaIndex;
+            instr.arg1 = mediaIndices[0];
         } else {
-            instr.arg2 = mediaIndex;
+            instr.arg2 = mediaIndices[0];
         }
         updateInstructionName(instr);
 
-        // For multi-quad sprites, may need to add additional instructions
         if (assetPickerArgType === 'spriteName') {
-            handleMultiQuadSprite(instr, mediaIndex, assetPickerLineIndex);
+            updatePartLines(assetPickerLineIndex, mediaIndices);
         }
     }
 
@@ -2126,11 +2125,9 @@ function selectAsset(index) {
 // the user re-picks an asset they've already added, to pick up edits made in
 // another editor. For scenes we additionally clear the "missing" warning.
 //
-// Note: changing a multi-quad sprite's quad count via this path can leave the
-// downstream marker entries pointing at the wrong sub-data. We update what we
-// can and log a warning — the user can delete the slot assignments and re-add
-// them to fully re-sync.
+// Returns the indices of what it refreshed, as findOrAddToMediaStore does.
 function refreshMediaEntry(entry, entryType, fileData, mediaIndex) {
+    const mediaStore = currentProgramData.mediaStore;
     switch (entryType) {
         case 'scene':
             entry.scene = new gmScene(fileData);
@@ -2143,13 +2140,15 @@ function refreshMediaEntry(entry, entryType, fileData, mediaIndex) {
             }
             break;
         case 'sprite': {
-            const newSprite = new SpriteGroup(fileData);
-            if (entry.sprite && newSprite.parts.length !== entry.sprite.parts.length) {
-                console.warn(`Sprite "${entry.name}" quad count changed (${entry.sprite.parts.length} → ${newSprite.parts.length}); marker entries may need re-assignment`);
-            }
-            entry.sprite = newSprite;
-            entry.spriteFileData = fileData;
-            break;
+            // Every part, so lines elsewhere in the program that use the sprite get the new
+            // version too. The file can have more parts than before; if it has fewer, the old
+            // ones stay as long as a line uses them.
+            const oldParts = partsOfSprite(currentProgramData, mediaIndex);
+            return spriteAssetsFromFile(fileData, entry.name).map((asset, p) => {
+                const index = oldParts[p] ?? mediaStore.length;
+                mediaStore[index] = asset;
+                return index;
+            });
         }
         case 'sound':
             entry.soundFileData = fileData;
@@ -2158,9 +2157,19 @@ function refreshMediaEntry(entry, entryType, fileData, mediaIndex) {
             entry.songFileData = fileData;
             break;
     }
+    return [mediaIndex];
 }
 
-// Find existing mediaStore entry or add new one
+// A .SPR file as mediaStore entries, one per part, named after the file.
+function spriteAssetsFromFile(fileData, name) {
+    const group = new SpriteGroup(fileData);
+    group.setName(name);
+    return group.records().map(spriteAsset);
+}
+
+// Find existing mediaStore entry or add new one.
+// Returns its index in an array, followed for a multi-part sprite by those of its other parts;
+// null if the file can't be loaded.
 function findOrAddToMediaStore(fileName, displayName, argType) {
     if (!currentProgramData.mediaStore) {
         currentProgramData.mediaStore = [null];
@@ -2182,61 +2191,53 @@ function findOrAddToMediaStore(fileName, displayName, argType) {
     // leave the cached entry alone.
     for (let i = 1; i < mediaStore.length; i++) {
         const entry = mediaStore[i];
-        if (entry && entry.type === entryType && entry.name === canonicalName) {
+        if (entry && entry.type === entryType && entry.name === canonicalName &&
+            !(entryType === 'sprite' && entry.sprite.partIndex > 0)) {
             const fileData = gmDisk.loadFile(fileName);
             if (fileData) {
                 try {
-                    refreshMediaEntry(entry, entryType, fileData, i);
+                    return refreshMediaEntry(entry, entryType, fileData, i);
                 } catch (e) {
                     console.error('Failed to refresh media entry from disk:', e);
                 }
             }
-            return i;
+            return entryType === 'sprite'
+                ? partsOfSprite(currentProgramData, i).filter(index => index !== undefined) : [i];
         }
     }
 
     // Load the file and add to mediaStore
     const fileData = gmDisk.loadFile(fileName);
     if (!fileData) {
-        return -1;
+        return null;
     }
 
-    // Create the entry based on type. Use the padded canonical name so
-    // the invariant holds for new entries too.
-    const newEntry = {
-        name: canonicalName,
-        type: entryType,
-        ptr: 0  // Will be set properly when saving
-    };
-
-    // Parse the asset based on type
+    // Parse the asset based on type. Use the padded canonical name so the invariant holds for
+    // new entries too.
+    let newEntries;
     try {
         switch (entryType) {
             case 'scene':
-                newEntry.scene = new gmScene(fileData);
+                newEntries = [{ name: canonicalName, type: entryType, scene: new gmScene(fileData) }];
                 break;
             case 'sprite':
-                newEntry.sprite = new SpriteGroup(fileData);
-                newEntry.spriteFileData = fileData;
-                newEntry.quadIndex = 0;  // Main sprite is always quad 0
+                newEntries = spriteAssetsFromFile(fileData, canonicalName);
                 break;
             case 'sound':
-                newEntry.soundFileData = fileData;
+                newEntries = [{ name: canonicalName, type: entryType, soundFileData: fileData }];
                 break;
             case 'song':
-                newEntry.songFileData = fileData;
+                newEntries = [{ name: canonicalName, type: entryType, songFileData: fileData }];
                 break;
         }
     } catch (e) {
         console.error('Failed to parse asset:', e);
-        return -1;
+        return null;
     }
 
-    // Add to mediaStore
-    const newIndex = mediaStore.length;
-    mediaStore.push(newEntry);
-
-    return newIndex;
+    const firstIndex = mediaStore.length;
+    mediaStore.push(...newEntries);
+    return newEntries.map((_, i) => firstIndex + i);
 }
 
 // Convert arg type to mediaStore entry type
@@ -2250,133 +2251,47 @@ function argTypeToMediaType(argType) {
     }
 }
 
-// Handle multi-quad sprites - add additional sprite assignment lines
-function handleMultiQuadSprite(instr, mediaIndex, lineIndex) {
-    const entry = currentProgramData.mediaStore[mediaIndex];
-    if (!entry) return;
+// After a sprite is picked for the "sprite N is X" line at lineIndex: give each further part its
+// own line right below ("sprite N+1 is -X" and so on), as GameMaker does.
+// partIndices: mediaStore indices of all the sprite's parts, part 1 first.
+function updatePartLines(lineIndex, partIndices) {
+    const { instructions, mediaStore } = currentProgramData;
+    const mainLine = instructions[lineIndex];
+    const slot = mainLine.arg1;
 
-    const sprite = entry.sprite;
-    const numQuads = sprite ? sprite.parts.length : 1;
-
-    const opDef = gmOpcodes[instr.opcode];
-    if (!opDef || !opDef.args) return;
-
-    const slotArgIndex = opDef.args.indexOf('sprite');
-    const nameArgIndex = opDef.args.indexOf('spriteName');
-    if (slotArgIndex === -1 || nameArgIndex === -1) return;
-
-    const baseSlot = slotArgIndex === 0 ? instr.arg1 : instr.arg2;
-
-    if (baseSlot + numQuads > 8) {
+    if (slot + partIndices.length > 8) {
         showFlashingMessage('not enough sprite slots');
         return;
     }
 
-    // === MULTI-PART SPRITE MARKER ENTRIES ===
+    // First take away the part lines of the sprite that was here before: someone picking another
+    // sprite wants the old one gone. (GameMaker leaves them.) A blank line among them goes too:
+    // it would halt the program there, so it can only be left over from editing.
     //
-    // TWO ENTRY POINTS exist for loading sprites (see CLAUDE.md for full docs):
-    //   1. DISK-LOADED (here): .SPR file already contiguous, just parse and create markers
-    //   2. PRG-LOADED (gmParser.js): Must concatenate from separate entries first
-    //
-    // Both normalize to the same structure - ONE SpriteGroup, empty markers
-    // (markers are identified by quadIndex > 0):
-    //   mediaStore[mainIdx]: { sprite: SpriteGroup, quadIndex: 0 }  // Main entry
-    //   mediaStore[subIdx1]: { sprite: null, quadIndex: 1 }      // Empty marker
-    //   mediaStore[subIdx2]: { sprite: null, quadIndex: 2 }      // Empty marker
-    //   mediaStore[subIdx3]: { sprite: null, quadIndex: 3 }      // Empty marker
-    //
-    // We also insert instructions for subsprite slot assignments.
-
-    const instructions = currentProgramData.instructions;
-    const mediaStore = currentProgramData.mediaStore;
-    const baseName = entry.name;
-    const subName = '-' + baseName.substring(0, 5);
-
-    // Find the extent of the existing marker group below this line. The user
-    // re-picking a multi-quad sprite means they want the old assignment GONE,
-    // not pushed down — orphaned -OLDNAME lines are never what they want. We
-    // also consume blank lines (opcode 0) WITHIN the group: in GM a blank
-    // line halts execution, so a blank between markers is always mid-edit
-    // debris that the user has to clean up before the program runs anyway —
-    // tidying it on the swap is friendlier than preserving it.
-    //
-    // Scan stops at the first line that isn't a blank, isn't a continuing
-    // marker (right opcode, next slot, marker entry), or runs off the end.
-    let groupSize = 0;            // total lines in the group (markers + interior blanks)
-    let markerCount = 0;          // number of marker lines found
-    let scanOffset = 0;
-    while (true) {
-        scanOffset++;
-        const checkLine = instructions[lineIndex + scanOffset];
-        if (!checkLine) break;
-        if (checkLine.opcode === 0x00) continue;  // skip blank; don't extend group yet
-        if (checkLine.opcode !== instr.opcode) break;
-        const checkSlot = slotArgIndex === 0 ? checkLine.arg1 : checkLine.arg2;
-        if (checkSlot !== baseSlot + markerCount + 1) break;
-        const checkMediaIdx = slotArgIndex === 0 ? checkLine.arg2 : checkLine.arg1;
-        const checkEntry = mediaStore[checkMediaIdx];
-        if (!checkEntry || (checkEntry.quadIndex || 0) === 0) break;
-        markerCount++;
-        groupSize = scanOffset;   // extend group up to and including this marker
-        if (baseSlot + markerCount >= 8) break;
+    // They end at the first line that isn't blank or a part for the next slot.
+    let oldLines = 0;       // including blanks between them
+    let nextSlot = slot + 1;
+    for (let i = lineIndex + 1; i < instructions.length; i++) {
+        const line = instructions[i];
+        if (line.opcode === 0x00) continue;
+        const isPart = line.opcode === 0x27 && mediaStore[line.arg2]?.sprite?.partIndex > 0;
+        if (!isPart || line.arg1 !== nextSlot) break;
+        oldLines = i - lineIndex;
+        nextSlot++;
     }
 
-    // Wipe the entire existing group (markers + any interior blanks)…
-    if (groupSize > 0) {
-        instructions.splice(lineIndex + 1, groupSize);
-    }
+    const newLines = partIndices.slice(1).map((index, i) => ({
+        opcode: 0x27,
+        arg1: slot + 1 + i,
+        arg2: index,
+        label: 0,
+        instructionName: formatInstruction(0x27, slot + 1 + i, index, mediaStore, c64ColorNames)
+    }));
+    instructions.splice(lineIndex + 1, oldLines, ...newLines);
 
-    // …then insert fresh marker assignments for the new sprite, in order,
-    // right below the main line.
-    for (let q = 1; q < numQuads; q++) {
-        let subIndex = findSubSpriteInMediaStore(subName, mediaIndex, q);
-        if (subIndex < 0) {
-            subIndex = mediaStore.length;
-            mediaStore.push({
-                name: subName,
-                type: 'sprite',
-                ptr: 0,
-                sprite: null,
-                spriteFileData: null,
-                quadIndex: q
-            });
-        }
-
-        const newArg1 = slotArgIndex === 0 ? baseSlot + q : subIndex;
-        const newArg2 = slotArgIndex === 0 ? subIndex : baseSlot + q;
-        const newName = formatInstruction(instr.opcode, newArg1, newArg2, mediaStore, c64ColorNames);
-
-        instructions.splice(lineIndex + q, 0, {
-            opcode: instr.opcode,
-            arg1: newArg1,
-            arg2: newArg2,
-            label: 0,
-            instructionName: newName
-        });
-    }
-
-    selectedLineIndex = lineIndex + numQuads;
+    selectedLineIndex = lineIndex + partIndices.length;
     selectedLines.clear();
     selectedLines.add(selectedLineIndex);
-}
-
-// Find sub-sprite entry in mediaStore
-// Look for a subsprite marker entry at the position the serializer expects:
-// mainIndex + quadIndex. The PRG format requires multi-quad sprite data to live
-// at consecutive pointer-table entries, so the serializer auto-references
-// mediaStore[mainIdx+q] when emitting a main entry — markers MUST sit there.
-//
-// We don't scan the whole mediaStore by name: a far-away entry with a matching
-// name (e.g. leftover marker from a previous version of the sprite whose main
-// got replaced and pushed to the end) would satisfy the name check but break
-// the serializer's adjacency assumption.
-function findSubSpriteInMediaStore(subName, mainIndex, quadIndex) {
-    const candidate = currentProgramData.mediaStore[mainIndex + quadIndex];
-    if (candidate && candidate.type === 'sprite' &&
-        candidate.name === subName && candidate.quadIndex === quadIndex) {
-        return mainIndex + quadIndex;
-    }
-    return -1;
 }
 
 // Handle keyboard for asset picker
@@ -4694,16 +4609,7 @@ function loadProgramData(fileName, fileData) {
         selectedLineIndex = -1;
         selectedLines.clear();
 
-        // Check for missing scenes and show flashing error
-        if (currentProgramData.missingScenes && currentProgramData.missingScenes.length > 0) {
-            const lines = ['file not found'];
-            for (const scene of currentProgramData.missingScenes) {
-                lines.push(`scene: ${scene.name}`);
-            }
-            showFlashingError(lines);
-        } else {
-            showMessage('');
-        }
+        if (!showMissing(currentProgramData)) showMessage('');
     } catch (e) {
         showMessage('Error: ' + e.message);
         console.error(e);
@@ -4713,17 +4619,16 @@ function loadProgramData(fileName, fileData) {
 // === AUTOSAVE ===
 // Unsaved work goes to GMTools.session, like the other editors, in one slot named below.
 //
-// Not stored as a .PRG, though that would be simplest: a half-edited program can be one that
-// doesn't load back. (Delete "sprite 1 is SAUCER" but keep its "sprite 2 is -SAUCE" lines, and
-// parseProgramData throws.) This keeps the editor's own state, packed small enough to fit
-// GMTools.session.RESERVE:
+// Not stored as a .PRG, though that would be simplest: a loaded program's scenes, and sprites
+// that have no line yet, aren't in one. This keeps the editor's own state, packed small enough
+// to fit GMTools.session.RESERVE:
 //   instructions  base64, 4 bytes each: label, arg1, opcode, arg2
 //   texts         { line index: { name, print } } for comments and print strings, whose text
 //                 lives on the instruction. print = printBytes, base64
 //   mediaStore    same indices as the live one; assets no instruction uses are null, or
 //                 every asset ever tried in a program would pile up here
 const SESSION_NAME = 'program-editor';
-const MEDIA_BYTES_KEYS = ['spriteFileData', 'soundFileData', 'songFileData'];
+const MEDIA_BYTES_KEYS = ['record', 'soundFileData', 'songFileData'];
 
 function packProgramSession() {
     if (!currentProgramData) return null;
@@ -4733,9 +4638,6 @@ function packProgramSession() {
 
     const packed = new Uint8Array(lines.length * 4);
     const texts = {};
-    // The parts of a multi-part sprite sit at consecutive indices, main first. Using any
-    // of them keeps them all, so identify each by its main's index.
-    const mainIndex = (i) => i - (store[i]?.quadIndex || 0);
     const used = new Set();
     lines.forEach((instr, i) => {
         packed.set([instr.label || 0, instr.arg1 || 0, instr.opcode || 0, instr.arg2 || 0], i * 4);
@@ -4743,13 +4645,13 @@ function packProgramSession() {
             texts[i] = { name: instr.instructionName };
             if (instr.printBytes) texts[i].print = bytesToBase64(new Uint8Array(instr.printBytes));
         } else if ([0x27, 0x28, 0x40, 0x60].includes(instr.opcode)) {   // sprite, scene, sound, song
-            used.add(mainIndex(instr.arg2));
+            used.add(instr.arg2);
         }
     });
 
     const mediaStore = store.map((entry, i) => {
-        if (!entry || !used.has(mainIndex(i))) return null;
-        const out = { name: entry.name, type: entry.type, quadIndex: entry.quadIndex || 0 };
+        if (!entry || !used.has(i)) return null;
+        const out = { name: entry.name, type: entry.type };
         for (const key of MEDIA_BYTES_KEYS) if (entry[key]) out[key] = bytesToBase64(entry[key]);
         return out;
     });
@@ -4842,11 +4744,49 @@ function loadLegacySavedProgram() {
     return true;
 }
 
+// Until 2027-01 the mediaStore, and so the autosave, held a multi-part sprite as one joined
+// block (spriteFileData: 5 bytes, then every part's record) in the entry for part 1, followed by
+// empty entries with a quadIndex of 1-3. Gives each entry its own record instead.
+function splitJoinedSprites(entries) {
+    let records = [];   // of the last part 1
+    return entries.map(entry => {
+        if (entry?.type !== 'sprite') { records = []; return entry; }
+        if (entry.record) return entry;
+
+        const part = entry.quadIndex || 0;
+        if (part === 0) {
+            const bytes = new Uint8Array(entry.spriteFileData || []);
+            records = [];
+            // + 1: the last one can lack its final byte, as in parseProgramData
+            for (let at = 5; Sprite.isRecord(bytes, at, bytes.length + 1); ) {
+                const record = new Uint8Array(bytes[at + 15] + (bytes[at + 16] << 8));
+                record.set(bytes.subarray(at, at + record.length));
+                records.push(record);
+                at += record.length;
+            }
+        }
+        // Byte 22 says which part a record is: some may be missing
+        const record = part === 0 ? records[0] : records.slice(1).find(r => r[22] === part);
+        if (!record) return null;
+        record.set(encodeString(entry.name, 6));
+        return { name: entry.name, type: 'sprite', record };
+    });
+}
+
+// Tells the user what a program refers to that couldn't be found. Returns false if nothing.
+function showMissing({ missingScenes = [], missingSprites = [] }) {
+    const lines = [];
+    if (missingScenes.length) lines.push('file not found', ...missingScenes.map(s => `scene: ${s.name}`));
+    if (missingSprites.length) lines.push('sprite data missing', ...[...new Set(missingSprites)].map(n => `sprite ${n}`));
+    if (lines.length) showFlashingError(lines);
+    return lines.length > 0;
+}
+
 // Restore program from edited state
 function restoreEditedProgram(data) {
     // Rebuild mediaStore with parsed objects
     // Support both old "dataPage" key and new "mediaStore" key for backwards compatibility
-    const sourceData = data.mediaStore || data.dataPage;
+    const sourceData = splitJoinedSprites(data.mediaStore || data.dataPage || []);
     const mediaStore = [null];  // Index 0 is always null
     if (sourceData) {
         for (let i = 1; i < sourceData.length; i++) {
@@ -4858,18 +4798,12 @@ function restoreEditedProgram(data) {
 
             const restored = {
                 name: entry.name,
-                type: entry.type,
-                ptr: 0,
-                quadIndex: entry.quadIndex || 0
+                type: entry.type
             };
 
             // Restore parsed objects from raw data
             try {
-                if (entry.spriteFileData) {
-                    const fileData = new Uint8Array(entry.spriteFileData);
-                    restored.spriteFileData = fileData;
-                    restored.sprite = new SpriteGroup(fileData);
-                }
+                if (entry.record) Object.assign(restored, spriteAsset(new Uint8Array(entry.record)));
                 if (entry.soundFileData) {
                     restored.soundFileData = new Uint8Array(entry.soundFileData);
                 }
@@ -4891,6 +4825,8 @@ function restoreEditedProgram(data) {
             mediaStore.push(restored);
         }
     }
+
+    const missingSprites = unsetMissingSprites(data.instructions, mediaStore);
 
     // Rebuild instructions with instructionName
     const instructions = data.instructions.map(instr => {
@@ -4933,6 +4869,7 @@ function restoreEditedProgram(data) {
     selectedLines.clear();
     if (selectedLineIndex >= 0) selectedLines.add(selectedLineIndex);
     renderProgramListing();
+    showMissing({ missingSprites });
 }
 
 // === STATUS ===

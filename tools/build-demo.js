@@ -25,7 +25,7 @@ await import(`${ROOT}/js/gmSound.js`);
 await import(`${ROOT}/js/gmOpcodes.js`);
 await import(`${ROOT}/js/gmParser.js`);
 
-const { D64, SpriteGroup, gmScene, gmSound, serializeProgram } = globalThis;
+const { D64, SpriteGroup, gmScene, gmSound, serializeProgram, spriteAsset } = globalThis;
 
 // =============================================================================
 // SPRITE HELPERS
@@ -593,7 +593,7 @@ function I(label, arg1, opcode, arg2) {
 const mediaStore = [
     null,
     { name: 'HERO',   type: 'sprite', sprite: hero,    spriteFileData: heroSpriteData,    quadIndex: 0 },
-    { name: 'BALOON', type: 'sprite', sprite: balloon, spriteFileData: balloonSpriteData, quadIndex: 0 },
+    spriteAsset(balloonSpriteData.slice(5)),
     { name: 'MEADOW', type: 'scene',  scene: scene },
     { name: 'BLIP',   type: 'sound',  soundFileData: blipFileData },
     { name: 'CHIME',  type: 'sound',  soundFileData: chimeFileData },
@@ -1028,11 +1028,11 @@ const mediaStore = [
 const aliensMediaStore = [
     null,
     { name: 'SHIP',  type: 'sprite', sprite: ship,      spriteFileData: shipData,      quadIndex: 0 },
-    { name: 'PBULL', type: 'sprite', sprite: new SpriteGroup(pbullData), spriteFileData: pbullData, quadIndex: 0 },
-    { name: 'EBULL', type: 'sprite', sprite: new SpriteGroup(ebullData), spriteFileData: ebullData, quadIndex: 0 },
+    spriteAsset(pbullData.slice(5)),
+    spriteAsset(ebullData.slice(5)),
     { name: 'PAIR',  type: 'sprite', sprite: pairBoth,  spriteFileData: pairBothData,  quadIndex: 0 },
     { name: 'LEFT',  type: 'sprite', sprite: pairLeft,  spriteFileData: pairLeftData,  quadIndex: 0 },
-    { name: 'RIGHT', type: 'sprite', sprite: pairRight, spriteFileData: pairRightData, quadIndex: 0 },
+    spriteAsset(pairRightData.slice(5)),
     { name: 'STARS', type: 'scene',  scene: stars },
     { name: 'ZAP',   type: 'sound',  soundFileData: zapFileData },
     { name: 'BOOM',  type: 'sound',  soundFileData: boomFileData },

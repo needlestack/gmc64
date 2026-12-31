@@ -7,55 +7,55 @@
       "index": 1,
       "type": "sprite",
       "name": "ship  ",
-      "quadIndex": 0
+      "part": 0
     },
     {
       "index": 2,
       "type": "sprite",
       "name": "pbull ",
-      "quadIndex": 0
+      "part": 0
     },
     {
       "index": 3,
       "type": "sprite",
       "name": "ebull ",
-      "quadIndex": 0
+      "part": 0
     },
     {
       "index": 4,
       "type": "sprite",
       "name": "pair  ",
-      "quadIndex": 0
+      "part": 0
     },
     {
       "index": 5,
       "type": "sprite",
       "name": "left  ",
-      "quadIndex": 0
+      "part": 0
     },
     {
       "index": 6,
       "type": "sprite",
       "name": "right ",
-      "quadIndex": 0
+      "part": 0
     },
     {
       "index": 7,
       "type": "scene",
       "name": "stars ",
-      "quadIndex": 0
+      "part": 0
     },
     {
       "index": 8,
       "type": "sound",
       "name": "zap   ",
-      "quadIndex": 0
+      "part": 0
     },
     {
       "index": 9,
       "type": "sound",
       "name": "boom  ",
-      "quadIndex": 0
+      "part": 0
     }
   ],
   "instructionList": [

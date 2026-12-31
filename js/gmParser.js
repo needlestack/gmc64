@@ -5,53 +5,10 @@
 // - serializeProgram: Converts parsed data back to raw PRG file bytes
 // - buildAST: Converts flat instruction list into nested AST with if/then/else structure
 //
-// === MEDIA STORE AND SPRITE INSTANCES ===
-// The media store (JS array) holds parsed sprite/scene data along with raw file bytes.
-// For sprites, we store BOTH:
-//   - sprite: A pre-parsed SpriteGroup instance (used for data comparison)
-//   - spriteFileData: Raw bytes (used to create new instances per slot)
-//
-// Why store both? The runtime creates a NEW SpriteGroup instance for each sprite
-// slot assignment ("sprite X is name"). This allows each slot to have independent
-// colors, matching real C64 hardware behavior. The raw spriteFileData enables
-// this on-demand instantiation without re-parsing from scratch.
-//
-// === MULTI-PART SPRITES (CRITICAL DESIGN PATTERN) ===
-//
-// GameMaker supports "multi-part" sprites combining up to 4 C64 hardware sprites.
-//
-// TWO ENTRY POINTS exist for loading sprites, both normalizing to the same structure:
-//
-//   1. DISK-LOADED (program-editor.html): User picks .SPR file from disk
-//      - .SPR files are already contiguous (all quads in one file)
-//      - Just pass entire file to SpriteGroup, create empty markers
-//
-//   2. PRG-LOADED (this file): Parsing embedded sprite data from binary data page
-//      - PRG files store each quad as a SEPARATE binary entry
-//      - Must concatenate data from consecutive entries before parsing
-//      - Then create SpriteGroup from concatenated buffer, mark indices as empty
-//
-// The code is intentionally NOT deduplicated - input formats are fundamentally different.
-//
-// NORMALIZED STRUCTURE (same for both entry points):
-//   mediaStore[N]:   { sprite: SpriteGroup, quadIndex: 0 }              // MAIN - has all quads
-//   mediaStore[N+1]: { sprite: null, quadIndex: 1 }  // EMPTY marker
-//   mediaStore[N+2]: { sprite: null, quadIndex: 2 }  // EMPTY marker
-//   mediaStore[N+3]: { sprite: null, quadIndex: 3 }  // EMPTY marker
-//
-// A marker is identified by quadIndex > 0 (the main entry has quadIndex: 0).
-//
-// Markers exist only for pointer table indexing. At runtime they are no-ops.
-//
-// PRG PARSING FLOW (this file):
-//   1. Peek at header byte 14 to get numSprites
-//   2. If numSprites > 1, collect data from consecutive pointer table entries
-//   3. Concatenate into one buffer, pass to new SpriteGroup()
-//   4. Mark subsprite indices so they become empty markers when encountered
-//
-// SERIALIZING: Extract each quad from main's SpriteGroup, write to marker pointers.
-//
-// See CLAUDE.md "Multi-Part Sprites" section for full documentation.
+// === MEDIA STORE ===
+// The mediaStore (a JS array) holds what a program's lines refer to by index: sprites, scenes,
+// sounds and songs, parsed and, except for scenes, with the bytes to write back. A sprite entry
+// is { name, type: 'sprite', sprite: Sprite, partCount, record: Uint8Array }: see "SPRITE ASSETS".
 //
 // Dependencies (must be loaded before this file):
 // - c64lib.js (decodeString)
@@ -90,14 +47,6 @@ function decode16bit(lowByte, highByte) {
     return lowByte + (highByte * 256);
 }
 
-// Is this mediaStore entry a multi-part sprite marker (i.e. quad 1/2/3,
-// not the main entry)? Single source of truth for the marker convention —
-// use this everywhere rather than inlining `quadIndex > 0` so the semantic
-// is explicit at the call site.
-function isMarkerEntry(entry) {
-    return !!entry && (entry.quadIndex || 0) > 0;
-}
-
 // How long an embedded sound or song is, given bytes that start 5 before it (where a .SND/.SNG
 // file has its magic) and may run on past its end. A program stores no length for either that we
 // rely on, so it comes from the content. Both return the size including those 5 bytes, which is
@@ -124,13 +73,81 @@ function songFileSize(bytes) {
     return pos;
 }
 
+// === SPRITE ASSETS ===
+// A program stores each part of a multi-part sprite as an asset of its own, and so does the
+// mediaStore. "sprite 2 is -SAUCE" refers to one part, and works like any other sprite line;
+// what makes the parts move together happens when the program runs (see gmRuntime.js).
+
+// The mediaStore entry for one part, from its record (see gmSprite.js for the layout).
+function spriteAsset(record) {
+    const { part, partCount } = Sprite.readRecord(record, 0);
+    return { name: part.name, type: 'sprite', sprite: part, partCount: Math.min(partCount, SpriteGroup.MAX_PARTS), record };
+}
+
+// The mediaStore indices of the parts of the multi-part sprite whose part 1 is at mainIndex:
+// [mainIndex, part 2's, ...], undefined where a part isn't there.
+//
+// Nothing in a program says which parts belong together, and names don't settle it: HEROE1 and
+// HEROE2 both have parts called -HEROE. So the program's own lines decide, where "sprite 1 is
+// HEROE1" is followed by "sprite 2 is -HEROE". Failing that, a part that fits and that no line
+// ties to another sprite.
+function partsOfSprite({ instructions, mediaStore }, mainIndex) {
+    const spriteLines = instructions.filter(instr => instr.opcode === 0x27);
+    const { partCount } = mediaStore[mainIndex];
+    // What GameMaker stores alike in every part of a sprite
+    const family = (asset, name) => JSON.stringify([name, asset.partCount, { ...asset.sprite.header, colors: null }]);
+    const isPartOf = (asset, main, p) => asset?.type === 'sprite' && asset.sprite.partIndex === p &&
+        family(asset, asset.name) === family(main, '-' + main.name.slice(0, 5));
+
+    // The part p that the lines after a "sprite N is main" line give to the slot p after N
+    const pairedByLines = (index, p) => {
+        const main = mediaStore[index];
+        for (let i = 0; i < spriteLines.length; i++) {
+            if (spriteLines[i].arg2 !== index) continue;
+            const slot = spriteLines[i].arg1 + p;
+            const line = spriteLines.slice(i + 1).find(l => l.arg1 === slot || l.arg1 === spriteLines[i].arg1);
+            if (line?.arg1 === slot && isPartOf(mediaStore[line.arg2], main, p)) return line.arg2;
+        }
+        return undefined;
+    };
+
+    const found = [mainIndex];
+    for (let p = 1; p < partCount; p++) {
+        found[p] = pairedByLines(mainIndex, p);
+        if (found[p] !== undefined) continue;
+        const taken = new Set([...mediaStore.keys()]
+            .filter(i => i !== mainIndex && mediaStore[i]?.type === 'sprite' && mediaStore[i].sprite.partIndex === 0)
+            .map(i => pairedByLines(i, p)));
+        const index = mediaStore.findIndex((asset, i) => isPartOf(asset, mediaStore[mainIndex], p) && !taken.has(i));
+        found[p] = index === -1 ? undefined : index;
+    }
+    return found;
+}
+
+// Makes "sprite N is X" lines whose sprite isn't in the mediaStore say "sprite N is [      ]", as
+// when no sprite has been chosen yet. Such a program can be edited, run and saved.
+// Returns the slot numbers (from 1) of those lines, for telling the user.
+//
+// gmc64 before 2027 could save a program without the pixels of some parts, if lines of a
+// multi-part sprite had been deleted.
+function unsetMissingSprites(instructions, mediaStore) {
+    const slots = [];
+    for (const instr of instructions) {
+        if (instr.opcode !== 0x27 || instr.arg2 === 0 || mediaStore[instr.arg2]) continue;
+        instr.arg2 = 0;
+        slots.push(instr.arg1 + 1);
+    }
+    return slots;
+}
+
 // Parse program from file data
-// Returns: { instructions, labelMap, mediaStore, dataTables, missingScenes }
+// Returns: { instructions, labelMap, mediaStore, dataTables, missingScenes, missingSprites }
 // - instructions: Array of instruction objects with opcode, args, and formatted names
 // - labelMap: Maps label numbers to instruction indices
 // - mediaStore: JS array of media entries (sprites, scenes, songs, sounds) indexed by reference number
 // - dataTables: Maps label numbers to arrays of data values
 // - missingScenes: Array of { index, name, fileName } for scenes that couldn't be loaded
+// - missingSprites: slot numbers of "sprite N is X" lines whose sprite isn't in the file
 function parseProgramData(fileData) {
     const PROGRAM_START = 523;
     const PROGRAM_END = 514 + decode16bit(fileData[514], (fileData[515] - 6));
@@ -179,7 +196,6 @@ function parseProgramData(fileData) {
     const referencedDataIndices = new Set();
     const mediaTypes = {}; // Track what type each index is (sprite, scene, song, sound)
     const missingScenes = [];  // Track scenes that couldn't be loaded from disk
-    const spriteAssignments = [];  // Track "sprite X is Y" instructions for multi-part pairing
 
     // Data tables: maps label number -> array of values
     // Built from "data values" instructions (0x1D) that follow a label
@@ -225,19 +241,6 @@ function parseProgramData(fileData) {
         } else if (opcode === 0x40) { // sound channel X = [dataIndex]
             referencedDataIndices.add(arg2);
             mediaTypes[arg2] = 'sound';
-        }
-
-        // Track sprite slot assignments to detect multi-part sprite pairings
-        // When "sprite 1 is X" is immediately followed by "sprite 2 is Y",
-        // and X is a main sprite (spriteNum=1) and Y is a subsprite (spriteNum>1),
-        // then Y is the subsprite for X.
-        // We store the instruction index to update args later.
-        if (opcode === 0x27) {
-            spriteAssignments.push({
-                instrIndex: instructions.length,  // Will be pushed after this
-                slotNum: arg1 + 1,  // arg1 is 0-indexed slot
-                prgIndex: arg2      // PRG data page index
-            });
         }
 
         // Format instruction name (will update after loading data page for special opcodes)
@@ -310,223 +313,13 @@ function parseProgramData(fileData) {
         actualSizeByDataStart[entry.dataStart] = actualSize;
     }
 
-    // === PHASE 1: Collect raw sprite data from all referenced entries ===
-    // For each referenced sprite PRG index, get its data location, name, and header info
-    const rawSpriteData = {};  // prgIndex -> { dataStart, size, name, spriteNum, numSprites }
-    for (const idx of sortedIndices) {
-        if (mediaTypes[idx] !== 'sprite') continue;
-
-        const pointerInfo = getPointerForIndex(idx);
-        if (!pointerInfo) continue;
-
-        const dataStart = pointerInfo.ptr;
-        // Each entry declares its own size at header bytes 15-16 (32 + totalFrames * 64), the
-        // same field SpriteGroup reads totalFrames from. Trust it over the gap to the next pointer
-        // entry: print strings and comments live in the data section too but have no pointer
-        // entry, so the gap can include them. Composed multi-quad sprites expect each quad's
-        // subheader to follow the previous quad's frames directly -- the gap let TGAH's heroe1
-        // drag ~270 bytes of print text along, read as its second quad's header. The gap still
-        // caps the size against a corrupt header.
-        const gap = actualSizeByDataStart[dataStart] || 0;
-        const declared = decode16bit(fileData[dataStart + 15], fileData[dataStart + 16]);
-        const size = (declared >= 32 && (declared - 32) % 64 === 0 && (gap === 0 || declared <= gap))
-            ? declared : gap;
-        const name = decodeString(fileData.slice(dataStart, dataStart + 6));
-        const spriteNum = (fileData[dataStart + 22] || 0) + 1;  // Which quad (1=main, 2-4=sub)
-        const numSprites = (fileData[dataStart + 14] & 0x03) + 1;  // Total quads in multi-part
-
-        rawSpriteData[idx] = { dataStart, size, name, spriteNum, numSprites };
-    }
-
-    // === PHASE 2: Analyze instruction order to find multi-part sprite pairings ===
-    // Look for patterns: "sprite N is X" followed by "sprite N+1 is Y", "sprite N+2 is Z", etc.
-    // where X is a main sprite (spriteNum=1, numSprites>1) and Y,Z are subsprites (spriteNum>1)
-    // Multi-part sprites can be assigned to ANY slot, not just slot 1.
-    const spritePairings = {};  // mainPrgIndex -> [subPrgIndex1, subPrgIndex2, ...]
-    const subspriteToMain = {}; // subPrgIndex -> mainPrgIndex (for lookup)
-    const pairedQuads = {};     // mainPrgIndex -> { quadIndex -> firstSubPrgIndex }
-    const duplicateSubsprites = {};  // duplicatePrgIndex -> firstPrgIndex (for mapping duplicates)
-
-    for (let i = 0; i < spriteAssignments.length; i++) {
-        const curr = spriteAssignments[i];
-        const mainData = rawSpriteData[curr.prgIndex];
-
-        // Check if this is an assignment to a multi-part main sprite (any slot)
-        if (mainData && mainData.spriteNum === 1 && mainData.numSprites > 1) {
-
-            // Look at the next numSprites-1 assignments for subsprites
-            const numSubsprites = mainData.numSprites - 1;
-
-            for (let j = 1; j <= numSubsprites && i + j < spriteAssignments.length; j++) {
-                const sub = spriteAssignments[i + j];
-                const subData = rawSpriteData[sub.prgIndex];
-
-                // Subsprite should be assigned to consecutive slot (curr.slotNum + j)
-                // and be a subsprite (spriteNum > 1)
-                if (sub.slotNum === curr.slotNum + j && subData && subData.spriteNum > 1) {
-                    // Get the quad index from spriteNum (spriteNum is 1-indexed, quad is 0-indexed)
-                    const quadIndex = subData.spriteNum - 1;
-
-                    // Initialize tracking structures if needed
-                    if (!spritePairings[curr.prgIndex]) {
-                        spritePairings[curr.prgIndex] = [];
-                        pairedQuads[curr.prgIndex] = {};
-                    }
-
-                    // Only add if this quad hasn't been paired yet (avoid duplicates from same sprite
-                    // appearing multiple times in data page when referenced multiple times in code)
-                    if (pairedQuads[curr.prgIndex][quadIndex] === undefined) {
-                        spritePairings[curr.prgIndex].push(sub.prgIndex);
-                        subspriteToMain[sub.prgIndex] = curr.prgIndex;
-                        pairedQuads[curr.prgIndex][quadIndex] = sub.prgIndex;
-                    } else {
-                        // Record this as a duplicate that should map to the first one
-                        duplicateSubsprites[sub.prgIndex] = pairedQuads[curr.prgIndex][quadIndex];
-                        subspriteToMain[sub.prgIndex] = curr.prgIndex;  // Still mark as subsprite
-                    }
-                }
-            }
-        }
-    }
-
-    // === PHASE 3: Compose multi-part sprites and build clean mediaStore ===
-    // Each unique main sprite (with its subs) becomes one mediaStore entry
-    // Single sprites also get their own entries
-    // Subsprites become marker entries pointing to their main
-    const prgToMediaIndex = {};  // Map from PRG index to new mediaStore index
-    let mediaStore = [null];     // Index 0 is unused
+    // Media types are parsed into a mediaStore with consecutive indices of our own; index 0 is unused.
+    const prgToMediaIndex = {};  // Map from PRG index to mediaStore index
+    const mediaStore = [null];
     let nextMediaIndex = 1;
 
-    // Process all referenced sprites
-    for (const idx of sortedIndices) {
-        if (mediaTypes[idx] !== 'sprite') continue;
-
-        const data = rawSpriteData[idx];
-        if (!data) continue;
-
-        // Skip if this is a subsprite - it will be processed with its main sprite
-        if (subspriteToMain[idx] !== undefined) continue;
-
-        // Check if this is a main sprite with subsprites
-        const subIndices = spritePairings[idx] || [];
-
-        if (subIndices.length > 0) {
-            // Multi-part sprite: compose main + subs into one SpriteGroup
-
-            // Sort subsprites by their quad index (spriteNum) to ensure correct order
-            const sortedSubIndices = [...subIndices].sort((a, b) => {
-                const aNum = rawSpriteData[a]?.spriteNum || 0;
-                const bNum = rawSpriteData[b]?.spriteNum || 0;
-                return aNum - bNum;
-            });
-
-            const chunks = [];
-            // Main sprite: include 5-byte prefix to simulate magic header for SpriteGroup
-            chunks.push(fileData.slice(data.dataStart - 5, data.dataStart + data.size));
-
-            for (const subIdx of sortedSubIndices) {
-                const subData = rawSpriteData[subIdx];
-                if (subData) {
-                    // Subsprite data (no magic prefix - subheader format)
-                    chunks.push(fileData.slice(subData.dataStart, subData.dataStart + subData.size));
-                }
-            }
-
-            // Concatenate into one buffer
-            const totalSize = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
-            const spriteFileData = new Uint8Array(totalSize);
-            let offset = 0;
-            for (const chunk of chunks) {
-                spriteFileData.set(chunk, offset);
-                offset += chunk.length;
-            }
-
-            // Create SpriteGroup and add to mediaStore.
-            //
-            // INVARIANT: entry.name is always exactly 6 chars (space-padded
-            // GM convention). decodeString reads exactly 6 bytes; we keep it
-            // as-is rather than trimming. Disk-filename construction
-            // (`entry.name + '/PIC'`) then "just works" with no re-padding.
-            // The only places that should trim are display contexts where
-            // trailing whitespace genuinely matters visually (the editor's
-            // UI handles this internally; most monospace renders are fine).
-            const spriteInstance = new SpriteGroup(spriteFileData);
-            const mediaIdx = nextMediaIndex++;
-            mediaStore[mediaIdx] = {
-                name: data.name,
-                type: 'sprite',
-                sprite: spriteInstance,
-                spriteFileData: spriteFileData,
-                quadIndex: 0
-            };
-            prgToMediaIndex[idx] = mediaIdx;
-
-            // Create marker entries for subsprites (using sorted order).
-            // Markers are identified by quadIndex > 0 — they have no sprite
-            // or spriteFileData of their own; the main entry owns all quads.
-            for (const subIdx of sortedSubIndices) {
-                const subData = rawSpriteData[subIdx];
-                // Use actual quad index from header (spriteNum is 1-indexed)
-                const actualQuadIndex = subData ? subData.spriteNum - 1 : 0;
-                const subMediaIdx = nextMediaIndex++;
-                mediaStore[subMediaIdx] = {
-                    name: subData ? subData.name : '      ',
-                    type: 'sprite',
-                    sprite: null,           // Markers have no sprite data
-                    spriteFileData: null,
-                    quadIndex: actualQuadIndex,
-                    parentMediaIndex: mediaIdx  // Link to main sprite
-                };
-                prgToMediaIndex[subIdx] = subMediaIdx;
-            }
-        } else {
-            // Single sprite (no subsprites)
-            const spriteFileData = fileData.slice(data.dataStart - 5, data.dataStart + data.size);
-            const spriteInstance = new SpriteGroup(spriteFileData);
-            const mediaIdx = nextMediaIndex++;
-            mediaStore[mediaIdx] = {
-                name: data.name,
-                type: 'sprite',
-                sprite: spriteInstance,
-                spriteFileData: spriteFileData,
-                quadIndex: 0
-            };
-            prgToMediaIndex[idx] = mediaIdx;
-        }
-    }
-
-    // Map duplicate subsprites to the same marker as their "first" counterpart
-    for (const [dupIdx, firstIdx] of Object.entries(duplicateSubsprites)) {
-        const firstMediaIdx = prgToMediaIndex[firstIdx];
-        if (firstMediaIdx !== undefined) {
-            prgToMediaIndex[dupIdx] = firstMediaIdx;
-        }
-    }
-
-    // === PHASE 4: Update instruction args to use new mediaStore indices ===
-    for (const instr of instructions) {
-        if (instr.opcode === 0x27) {  // sprite is
-            const oldIdx = instr.arg2;
-            const newIdx = prgToMediaIndex[oldIdx];
-            if (newIdx !== undefined) {
-                instr.arg2 = newIdx;
-            }
-        }
-    }
-
-    // Also update spriteAssignments for any code that might use them
-    for (const assign of spriteAssignments) {
-        const newIdx = prgToMediaIndex[assign.prgIndex];
-        if (newIdx !== undefined) {
-            assign.prgIndex = newIdx;
-        }
-    }
-
-
-    // === Continue with non-sprite media types ===
     for (let idx of sortedIndices) {
         const entryType = mediaTypes[idx] || 'unknown';
-        if (entryType === 'sprite') continue;  // Already handled above
 
         const pointerInfo = getPointerForIndex(idx);
         if (!pointerInfo) {
@@ -539,6 +332,21 @@ function parseProgramData(fileData) {
         let sceneData = null;
         let soundFileData = null;
         let songFileData = null;
+
+        if (entryType === 'sprite') {
+            // The record holds its own size. Don't measure it by the next pointer: print strings
+            // and comments are in the data section too, without pointers, and can sit between two
+            // sprites. The next pointer only serves to expose a damaged record.
+            const end = Math.min(dataStart + (actualSizeByDataStart[dataStart] || Infinity), dataEndPosition);
+            // + 1: gmc64 before 2026-10 left out the last frame's 64th byte, which is never drawn.
+            // It comes back here as 0.
+            if (!Sprite.isRecord(fileData, dataStart, end + 1)) continue;   // see unsetMissingSprites
+            const record = new Uint8Array(decode16bit(fileData[dataStart + 15], fileData[dataStart + 16]));
+            record.set(fileData.slice(dataStart, Math.min(dataStart + record.length, end)));
+            mediaStore[nextMediaIndex] = spriteAsset(record);
+            prgToMediaIndex[idx] = nextMediaIndex++;
+            continue;
+        }
 
         const mediaIdx = nextMediaIndex++;
 
@@ -587,8 +395,11 @@ function parseProgramData(fileData) {
         }
     }
 
-    // Update instruction args for non-sprite media types (scene, song, sound)
+    // Point the instructions at the mediaStore's indices
     for (const instr of instructions) {
+        if (instr.opcode === 0x27 && instr.arg2 !== 0) {   // 0: no sprite chosen
+            instr.arg2 = prgToMediaIndex[instr.arg2] ?? -1;   // -1: not in the file, see unsetMissingSprites
+        }
         if (instr.opcode === 0x28) {  // scene is
             const oldIdx = instr.arg2;
             const newIdx = prgToMediaIndex[oldIdx];
@@ -604,6 +415,8 @@ function parseProgramData(fileData) {
         }
     }
 
+    const missingSprites = unsetMissingSprites(instructions, mediaStore);
+
     // Update instruction names now that we have mediaStore
     // Re-format instructions that need mediaStore for name resolution
     for (let instr of instructions) {
@@ -614,7 +427,7 @@ function parseProgramData(fileData) {
         instr.instructionName = formatInstruction(opcode, instr.arg1, instr.arg2, mediaStore, c64ColorNames);
     }
 
-    return { instructions, labelMap, mediaStore, dataTables, missingScenes };
+    return { instructions, labelMap, mediaStore, dataTables, missingScenes, missingSprites };
 }
 
 // =============================================================================
@@ -1100,18 +913,6 @@ function serializeProgram(programData, originalFileData = null) {
             const mediaIdx = instr.arg2;
             if (mediaIdx > 0) {
                 referencedMediaIndices.add(mediaIdx);
-
-                // For multi-part sprites, also include the marker entries
-                // which follow consecutively after the main sprite
-                if (opcode === 0x27) {
-                    const entry = mediaStore[mediaIdx];
-                    if (entry && entry.sprite) {
-                        const numQuads = entry.sprite.parts.length;
-                        for (let q = 1; q < numQuads; q++) {
-                            referencedMediaIndices.add(mediaIdx + q);
-                        }
-                    }
-                }
             }
         }
     }
@@ -1184,8 +985,8 @@ function serializeProgram(programData, originalFileData = null) {
     // Pack tightly with no padding between entries.
     // Use NEW COMPACT INDICES for pointer table (not old mediaStore indices).
     //
-    // When loading embedded sprites/sounds/songs, parseProgramData does:
-    //   spriteFileData = fileData.slice(dataStart - 5)
+    // When loading embedded sounds/songs, parseProgramData does:
+    //   soundFileData = fileData.slice(dataStart - 5)
     // This reads 5 bytes BEFORE the pointer location. In the original GM format,
     // those 5 bytes are simply whatever precedes the entry (previous data or
     // program bytecode). They serve as "fake magic" bytes but are never actually
@@ -1212,24 +1013,8 @@ function serializeProgram(programData, originalFileData = null) {
 
         const newIdx = indexRemap[oldIdx];
 
-        // Skip subsprite marker entries - their data is written when processing
-        // the main sprite entry. Multi-part sprites always have ONE SpriteGroup
-        // object in the main entry, with marker entries for subsprites.
-        if (entry.type === 'sprite' && isMarkerEntry(entry)) {
-            continue;
-        }
-
-        // Validate sprite entries have both spriteFileData (raw bytes) and the
-        // parsed sprite object before we record the pointer. If either is
-        // missing, the data write below silently no-ops while the pointer is
-        // already set — producing a file whose pointer table points to the
-        // next entry's data, which fails to parse as a sprite header.
-        if (entry.type === 'sprite' && (!entry.spriteFileData || !entry.sprite)) {
-            throw new Error(
-                `serializeProgram: sprite mediaStore[${oldIdx}] "${entry.name}" ` +
-                `is missing ${!entry.spriteFileData ? 'spriteFileData' : 'sprite (parsed instance)'}. ` +
-                `Save aborted — please report this case.`
-            );
+        if (entry.type === 'sprite' && !entry.record) {
+            throw new Error(`serializeProgram: sprite mediaStore[${oldIdx}] "${entry.name}" has no data.`);
         }
         if (entry.type === 'sound' && !entry.soundFileData) {
             throw new Error(
@@ -1245,96 +1030,19 @@ function serializeProgram(programData, originalFileData = null) {
         // Record where this entry's data starts using NEW compact index
         compactPointers[newIdx] = dataSection.length;
 
-        // Get the raw file data and calculate the correct size to write.
-        // The xxxFileData arrays include 5 "fake" magic bytes at the start (read from
-        // before the actual data in the PRG). We skip those and write only the actual
-        // data. Size calculation varies by type:
-        //
-        // - Sprites: For multi-quad sprites, we write all quads and set up pointers
-        //            for the marker entries. See Sprite.recordSize.
+        // A sprite is stored as it is. The sound and song arrays start with 5 "fake" magic bytes
+        // (read from before the actual data in the PRG); we skip those and write only the data:
         // - Sounds: HEADER_SIZE + frameCount * FRAME_SIZE - 5 (13 + 16*frames)
         // - Songs: Must parse to find end (FF marker) - variable length
+        if (entry.type === 'sprite') {
+            for (const byte of entry.record) dataSection.push(byte);
+            continue;
+        }
+
         let rawData = null;
         let dataSize = 0;  // Size of data to write (excluding the 5 fake magic bytes)
 
-        if (entry.type === 'sprite' && entry.spriteFileData && entry.sprite) {
-            rawData = entry.spriteFileData;
-
-            // Main sprite: its own record (header + frames), not the other parts'
-            dataSize = entry.sprite.parts[0].recordSize;
-
-            // Check if this is a multi-part sprite
-            const numQuads = entry.sprite.parts.length;
-
-            if (numQuads > 1) {
-                // Multi-part sprite: write main sprite data first (quad 0)
-                const mainStart = dataSection.length;
-                const mainEndOffset = 5 + dataSize;
-                for (let i = 5; i < mainEndOffset && i < rawData.length; i++) {
-                    dataSection.push(rawData[i]);
-                }
-
-                // Re-encode the name in GM screen codes — defensive against
-                // .SPR files that stored the name as raw ASCII (older sprite-maker
-                // output). The PRG parser decodes with decodeString which only
-                // recognises a-z as 0x01..0x1A, so ASCII letters round-tripped
-                // through as '�'. Mirrors what we do for marker entries below.
-                const mainNameBytes = encodeString(entry.name, 6);
-                for (let i = 0; i < 6; i++) {
-                    dataSection[mainStart + i] = mainNameBytes[i];
-                }
-
-                // Now decompose the SpriteGroup and write each additional quad as a
-                // separate data page entry. Markers are at consecutive indices after
-                // the main entry (both disk-loaded and PRG-loaded guarantee this).
-                const mainSprite = entry.sprite;
-
-                // Calculate offsets within spriteFileData for each quad
-                // When parsed from PRG, spriteFileData contains data page format:
-                // [5 fake bytes][32-byte data page entry][quad0 frames][32-byte subsprite entry][quad1 frames]...
-                // We already wrote the main sprite, so start after it
-                let fileOffset = 5 + dataSize;  // After fake magic + main data page entry
-
-                for (let q = 1; q < numQuads; q++) {
-                    // Marker should be at the next consecutive media store index
-                    const oldMarkerIdx = oldIdx + q;
-                    const marker = mediaStore[oldMarkerIdx];
-
-                    // Verify this is the expected marker entry. Markers have
-                    // quadIndex > 0 and no spriteFileData of their own.
-                    if (!marker || marker.quadIndex !== q) {
-                        console.warn(`Expected marker at mediaStore[${oldMarkerIdx}] with quadIndex=${q}, got:`, marker);
-                        continue;
-                    }
-
-                    // Record pointer using NEW compact index
-                    const newMarkerIdx = indexRemap[oldMarkerIdx];
-                    const subheaderStart = dataSection.length;
-                    compactPointers[newMarkerIdx] = subheaderStart;
-
-                    // Write subheader + frames for this quad
-                    const subDataSize = mainSprite.parts[q].recordSize;
-
-                    for (let i = 0; i < subDataSize && (fileOffset + i) < rawData.length; i++) {
-                        dataSection.push(rawData[fileOffset + i]);
-                    }
-
-                    // Overwrite bytes 0-5 with marker's name (6 chars for data page entry)
-                    // Parser reads 6-byte name at offset 0 for all entries
-                    const markerName = marker.name || ('-' + entry.name.substring(0, 5));
-                    const nameBytes = encodeString(markerName, 6);
-                    for (let i = 0; i < 6; i++) {
-                        dataSection[subheaderStart + i] = nameBytes[i];
-                    }
-
-                    // Move to next quad in file
-                    fileOffset += subDataSize;
-                }
-
-                continue;  // Skip normal rawData writing - we handled everything
-            }
-            // Single-quad sprite falls through to normal rawData writing below
-        } else if (entry.type === 'sound' && entry.soundFileData) {
+        if (entry.type === 'sound' && entry.soundFileData) {
             rawData = entry.soundFileData;
             dataSize = soundFileSize(rawData) - 5;   // without the 5 fake magic bytes
         } else if (entry.type === 'song' && entry.songFileData) {
@@ -1353,19 +1061,9 @@ function serializeProgram(programData, originalFileData = null) {
 
         if (rawData && dataSize > 0) {
             // Write data starting from byte 5 (skipping fake magic), for dataSize bytes
-            const entryStart = dataSection.length;
             const endOffset = 5 + dataSize;
             for (let i = 5; i < endOffset && i < rawData.length; i++) {
                 dataSection.push(rawData[i]);
-            }
-
-            // Sprite/sound/song names live at bytes 0-5 of the data page entry
-            // and must be in GM screen-code charset for the parser's decodeString
-            // to round-trip. Re-encode from entry.name defensively — see the
-            // multi-quad branch above for the full story.
-            if (entry.type === 'sprite') {
-                const nameBytes = encodeString(entry.name, 6);
-                for (let i = 0; i < 6; i++) dataSection[entryStart + i] = nameBytes[i];
             }
         }
     }
@@ -1653,6 +1351,7 @@ function programToFiles(programData, programName, originalFileData = null) {
 
     add(programName, 'PRG', 'program', () => serializeProgram(programData, originalFileData));
 
+    const exportedParts = new Set();
     const missing = new Set((programData.missingScenes || []).map(m => m.index));
     (programData.mediaStore || []).forEach((entry, idx) => {
         if (!entry) return;
@@ -1663,15 +1362,28 @@ function programToFiles(programData, programName, originalFileData = null) {
                 add(entry.name, 'PIC', 'scene', () => entry.scene.save());
             }
         } else if (entry.type === 'sprite') {
-            // Quad markers (quadIndex > 0) have no data: the main entry's SpriteGroup holds every
-            // quad and serializes them into one .SPR, as GameMaker stores multi-part sprites.
-            if (entry.sprite && !(entry.quadIndex > 0)) {
-                add(entry.name, 'SPR', 'sprite', () => entry.sprite.serialize());
+            // GameMaker's .SPR files hold all of a sprite's parts, so this is where they're put
+            // back together. A sprite with a part missing isn't written: no .SPR can say that.
+            if (entry.sprite.partIndex > 0) return;   // done with its part 1, or reported below
+            const parts = partsOfSprite(programData, idx);
+            parts.forEach(i => exportedParts.add(i));
+            if (parts.includes(undefined)) {
+                skipped.push({ fileName: entry.name.toUpperCase() + '/SPR', kind: 'sprite', reason: 'parts missing' });
+            } else {
+                add(entry.name, 'SPR', 'sprite', () =>
+                    SpriteGroup.fromRecords(parts.map(i => programData.mediaStore[i].record)).serialize());
             }
         } else if (entry.type === 'sound' && entry.soundFileData) {
             add(entry.name, 'SND', 'sound', () => new gmSound(entry.soundFileData).serialize());
         } else if (entry.type === 'song' && entry.songFileData) {
             add(entry.name, 'SNG', 'song', () => new gmMusic(entry.songFileData).serialize());
+        }
+    });
+
+    // Parts whose part 1 the program doesn't have
+    (programData.mediaStore || []).forEach((entry, idx) => {
+        if (entry?.type === 'sprite' && entry.sprite.partIndex > 0 && !exportedParts.has(idx)) {
+            skipped.push({ fileName: entry.name.toUpperCase() + '/SPR', kind: 'sprite', reason: 'part of a sprite that is not here' });
         }
     });
 
@@ -1686,6 +1398,8 @@ if (typeof globalThis !== 'undefined') {
     globalThis.standaloneToPRG = standaloneToPRG;
     globalThis.standaloneToScenes = standaloneToScenes;
     globalThis.buildAST = buildAST;
-    globalThis.isMarkerEntry = isMarkerEntry;
+    globalThis.spriteAsset = spriteAsset;
+    globalThis.partsOfSprite = partsOfSprite;
+    globalThis.unsetMissingSprites = unsetMissingSprites;
 }
 

@@ -45,17 +45,19 @@
       "y": 91,
       "speed": 150,
       "direction": 64,
-      "animSpeed": 21
+      "animSpeed": 21,
+      "currentFrame": 0
     },
     {
       "slot": 2,
-      "visible": false,
-      "name": null,
-      "x": 0,
-      "y": 0,
+      "visible": true,
+      "name": "-jet r",
+      "x": 215.26,
+      "y": 91,
       "speed": 0,
       "direction": 0,
-      "animSpeed": 0
+      "animSpeed": 21,
+      "currentFrame": 0
     },
     {
       "slot": 3,
@@ -65,7 +67,8 @@
       "y": 0,
       "speed": 0,
       "direction": 0,
-      "animSpeed": 0
+      "animSpeed": 0,
+      "currentFrame": 0
     },
     {
       "slot": 4,
@@ -75,7 +78,8 @@
       "y": 0,
       "speed": 0,
       "direction": 0,
-      "animSpeed": 0
+      "animSpeed": 0,
+      "currentFrame": 0
     },
     {
       "slot": 5,
@@ -85,7 +89,8 @@
       "y": 0,
       "speed": 0,
       "direction": 0,
-      "animSpeed": 0
+      "animSpeed": 0,
+      "currentFrame": 0
     },
     {
       "slot": 6,
@@ -95,7 +100,8 @@
       "y": 0,
       "speed": 0,
       "direction": 0,
-      "animSpeed": 0
+      "animSpeed": 0,
+      "currentFrame": 0
     },
     {
       "slot": 7,
@@ -105,7 +111,8 @@
       "y": 0,
       "speed": 0,
       "direction": 0,
-      "animSpeed": 0
+      "animSpeed": 0,
+      "currentFrame": 0
     },
     {
       "slot": 8,
@@ -115,7 +122,8 @@
       "y": 0,
       "speed": 0,
       "direction": 0,
-      "animSpeed": 0
+      "animSpeed": 0,
+      "currentFrame": 0
     }
   ],
   "scenes": [

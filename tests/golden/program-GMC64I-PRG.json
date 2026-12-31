@@ -7,103 +7,103 @@
       "index": 1,
       "type": "sprite",
       "name": "jet l ",
-      "quadIndex": 0
+      "part": 0
     },
     {
       "index": 2,
       "type": "sprite",
       "name": "-jet l",
-      "quadIndex": 1
+      "part": 1
     },
     {
       "index": 3,
       "type": "sprite",
       "name": "jet r ",
-      "quadIndex": 0
+      "part": 0
     },
     {
       "index": 4,
       "type": "sprite",
       "name": "-jet r",
-      "quadIndex": 1
+      "part": 1
     },
     {
       "index": 5,
       "type": "sprite",
       "name": "baloon",
-      "quadIndex": 0
+      "part": 0
     },
     {
       "index": 6,
       "type": "sprite",
       "name": "bfly  ",
-      "quadIndex": 0
+      "part": 0
     },
     {
       "index": 7,
       "type": "sprite",
       "name": "player",
-      "quadIndex": 0
+      "part": 0
     },
     {
       "index": 8,
       "type": "sprite",
       "name": "sball ",
-      "quadIndex": 0
+      "part": 0
     },
     {
       "index": 9,
-      "type": "sprite",
-      "name": "aliens",
-      "quadIndex": 0
+      "type": "song",
+      "name": "minute",
+      "part": 0
     },
     {
       "index": 10,
-      "type": "sprite",
-      "name": "-alien",
-      "quadIndex": 1
+      "type": "sound",
+      "name": "kcheer",
+      "part": 0
     },
     {
       "index": 11,
-      "type": "sprite",
-      "name": "saucer",
-      "quadIndex": 0
+      "type": "sound",
+      "name": "engine",
+      "part": 0
     },
     {
       "index": 12,
       "type": "sprite",
-      "name": "-sauce",
-      "quadIndex": 1
+      "name": "aliens",
+      "part": 0
     },
     {
       "index": 13,
       "type": "sprite",
-      "name": "-sauce",
-      "quadIndex": 2
+      "name": "-alien",
+      "part": 1
     },
     {
       "index": 14,
       "type": "sprite",
-      "name": "-sauce",
-      "quadIndex": 3
+      "name": "saucer",
+      "part": 0
     },
     {
       "index": 15,
-      "type": "song",
-      "name": "minute",
-      "quadIndex": 0
+      "type": "sprite",
+      "name": "-sauce",
+      "part": 1
     },
     {
       "index": 16,
-      "type": "sound",
-      "name": "kcheer",
-      "quadIndex": 0
+      "type": "sprite",
+      "name": "-sauce",
+      "part": 2
     },
     {
       "index": 17,
-      "type": "sound",
-      "name": "engine",
-      "quadIndex": 0
+      "type": "sprite",
+      "name": "-sauce",
+      "part": 3
     }
   ],
   "instructionList": [

@@ -188,14 +188,14 @@ function captureState(vm) {
 
         sprites: vm.sprites.map((slot, i) => ({
             slot: i + 1,
-            visible: slot.visible,
-            name: slot.spriteName,
-            x: Math.round(slot.x * 100) / 100,
-            y: Math.round(slot.y * 100) / 100,
+            visible: slot.asset !== null,
+            name: slot.asset?.name ?? null,
+            x: Math.round(vm.spritePosition(i).x * 100) / 100,
+            y: Math.round(vm.spritePosition(i).y * 100) / 100,
             speed: slot.speed,
             direction: slot.direction,
             animSpeed: slot.animSpeed,
-            currentFrame: slot.currentFrame
+            currentFrame: vm.spriteFrame(i)
         })),
 
         scenes: vm.scenes.map((scene, i) => ({

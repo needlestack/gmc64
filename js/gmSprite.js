@@ -81,13 +81,23 @@ class Sprite {
     // header: { isMultiColor, xDouble, yDouble, numFrames, colors: [bg, 1, 2, 3] }, the object
     //         shared by every part of the group.
     // imageData: one Uint8Array per stored frame. There can be more than header.numFrames.
-    constructor({ header, name, offsetX = 0, offsetY = 0, imageData = [] }) {
+    constructor({ header, name, partIndex = 0, offsetX = 0, offsetY = 0, imageData = [] }) {
         this.header = header;
         this.name = name;
+        this.partIndex = partIndex; // which part of its group this is: 0 for part 1
         this.offsetX = offsetX;     // from part 1, in fat pixels
         this.offsetY = offsetY;     // from part 1, in lines
         this.imageData = imageData;
         this._drawn = new Map();    // see getFrame
+    }
+
+    // Is there a whole, sane record at `start`, ending by `end`? For places where a wrong pointer
+    // or lost data is possible, such as an asset in a damaged program.
+    static isRecord(bytes, start, end = bytes.length) {
+        if (!(start >= 0 && start + Sprite.HEADER_BYTES <= end)) return false;
+        const size = bytes[start + 15] + (bytes[start + 16] << 8);
+        return size > Sprite.HEADER_BYTES && (size - Sprite.HEADER_BYTES) % Sprite.FRAME_BYTES === 0 &&
+            start + size <= end;
     }
 
     // Reads the record starting at `start`. Returns the part (with a header of its own) and the
@@ -116,6 +126,7 @@ class Sprite {
                 colors: [at(13), at(23), at(7), at(8)],
             },
             name: decodeString(bytes.slice(start, start + 6)),
+            partIndex: at(22) < SpriteGroup.MAX_PARTS ? at(22) : 0,   // damaged files hold others
             offsetX: signed(17),
             offsetY: signed(18),
             imageData,
@@ -250,8 +261,7 @@ class SpriteGroup {
     static SIGNATURE = [0x1D, 0x60, 0x47, 0x45, 0x4B];
     static MAX_PARTS = 4;
 
-    // fileData: a .SPR file, or a program's records joined up behind any 5 bytes (the signature
-    // isn't checked).
+    // fileData: a .SPR file (the signature isn't checked).
     constructor(fileData) {
         if (!(fileData?.length >= SpriteGroup.SIGNATURE.length + Sprite.HEADER_BYTES)) {
             throw new Error('Not a sprite: too short to hold a header');
@@ -265,12 +275,17 @@ class SpriteGroup {
 
         this.header = records[0].part.header;
         this.parts = records.map(record => record.part);
-        for (const part of this.parts) part.header = this.header;
+        this.parts.forEach((part, p) => { part.header = this.header; part.partIndex = p; });
         this.parts[0].offsetX = this.parts[0].offsetY = 0;   // positions are relative to part 1
 
         this.x = records[0].x;    // screen position of part 1: fat pixels 0-159, lines 0-199
         this.y = records[0].y;
         this._flags21 = records[0].flags21;
+    }
+
+    // A group from its parts' records, part 1 first, as a program stores them.
+    static fromRecords(records) {
+        return new SpriteGroup(joinBytes([SpriteGroup.SIGNATURE, ...records]));
     }
 
     // A new sprite with one part and blank frames.
@@ -292,7 +307,7 @@ class SpriteGroup {
 
     _addBlankPart(offsetX, offsetY, frameCount) {
         const imageData = Array.from({ length: frameCount }, () => new Uint8Array(Sprite.FRAME_BYTES));
-        this.parts.push(new Sprite({ header: this.header, name: '', offsetX, offsetY, imageData }));
+        this.parts.push(new Sprite({ header: this.header, name: '', partIndex: this.parts.length, offsetX, offsetY, imageData }));
     }
 
     // === NAME ===
@@ -356,54 +371,28 @@ class SpriteGroup {
         for (const part of this.parts) part.forgetDrawnFrames();
     }
 
-    // === DRAWING AND COLLISION ===
+    // === DRAWING ===
     getFrame(partIndex, frameIndex) {
         return this.parts[partIndex]?.getFrame(frameIndex) ?? null;
     }
 
     // Draws every part. Part 1 goes last because lower-numbered sprites are in front on a C64.
-    // skipParts (optional) is a Set of part indices to leave out. See Sprite.blitToBuffer.
-    blitToBuffer(target, targetWidth, targetHeight, gmX, gmY, frameIndex, skipParts = null, mask = null) {
-        for (let p = this.parts.length - 1; p >= 0; p--) {
-            if (skipParts?.has(p)) continue;
-            const part = this.parts[p];
-            part.blitToBuffer(target, targetWidth, targetHeight, gmX + part.offsetX, gmY + part.offsetY, frameIndex, mask);
+    blitToBuffer(target, targetWidth, targetHeight, gmX, gmY, frameIndex) {
+        for (const part of [...this.parts].reverse()) {
+            part.blitToBuffer(target, targetWidth, targetHeight, gmX + part.offsetX, gmY + part.offsetY, frameIndex);
         }
-    }
-
-    // A part's place given part 1's, both in 320×200 space.
-    getPartPosition(partIndex, baseX, baseY) {
-        const part = this.parts[partIndex];
-        return { x: baseX + part.offsetX * 2, y: baseY + part.offsetY };
-    }
-
-    // The rectangle one part covers, in 320×200 space.
-    getHitbox(partIndex, baseX, baseY) {
-        const { width, height } = this.parts[partIndex];
-        return { ...this.getPartPosition(partIndex, baseX, baseY), width, height, partIndex };
-    }
-
-    // The rectangles of one part, or of all of them (partIndex -1).
-    getHitboxes(baseX, baseY, partIndex = -1) {
-        const wanted = partIndex === -1 ? this.parts.keys() : [partIndex];
-        return [...wanted].filter(p => p < this.parts.length).map(p => this.getHitbox(p, baseX, baseY));
-    }
-
-    // Is there a visible pixel here? x, y are 320×200 pixels from the part's top left.
-    hasPixelAt(partIndex, frameIndex, x, y) {
-        const part = this.parts[partIndex];
-        return !!part && part.pixelValueAt(frameIndex, Math.floor(x), Math.floor(y)) !== 0;
     }
 
     // === SAVING ===
     // The group as a .SPR file.
     serialize() {
+        return joinBytes([SpriteGroup.SIGNATURE, ...this.records()]);
+    }
+
+    // One record per part: what a .SPR file holds after its signature, and what a program stores
+    // as separate assets.
+    records() {
         const { header, parts } = this;
-        const frameCounts = parts.map(part => part.framesToSave);
-        const size = SpriteGroup.SIGNATURE.length + frameCounts.reduce(
-            (sum, count) => sum + Sprite.HEADER_BYTES + count * Sprite.FRAME_BYTES, 0);
-        const data = new Uint8Array(size);   // zeroed, and stores negative offsets as signed bytes
-        data.set(SpriteGroup.SIGNATURE);
 
         // Back to the file's right edge in hi-res pixels. Offsets are fat pixels in both modes,
         // so they're doubled in both (GM does: the hi-res CTITLE and BOOM only match that way).
@@ -414,11 +403,12 @@ class SpriteGroup {
         let flags21 = this._flags21 ?? (absoluteX.slice(1).some(x => x > 255) ? 0x80 : 0);
         flags21 = mainX > 255 ? flags21 | 0x10 : flags21 & ~0x10;
 
-        let at = SpriteGroup.SIGNATURE.length;
-        parts.forEach((part, p) => {
-            const recordSize = Sprite.HEADER_BYTES + frameCounts[p] * Sprite.FRAME_BYTES;
-            data.set(encodeString(part.name, 6), at);
-            data.set([
+        return parts.map((part, p) => {
+            const frameCount = part.framesToSave;
+            const recordSize = Sprite.HEADER_BYTES + frameCount * Sprite.FRAME_BYTES;
+            const record = new Uint8Array(recordSize);   // zeroed, and stores negative offsets as signed bytes
+            record.set(encodeString(part.name, 6));
+            record.set([
                 0x01,
                 header.colors[2], header.colors[3],
                 header.isMultiColor ? 1 : 0,
@@ -432,14 +422,23 @@ class SpriteGroup {
                 p === 0 ? flags21 : 0,
                 p,
                 header.colors[1],
-            ], at + 6);
-            for (let f = 0; f < frameCounts[p]; f++) {
-                data.set(part.imageData[f] ?? [], at + Sprite.HEADER_BYTES + f * Sprite.FRAME_BYTES);
+            ], 6);
+            for (let f = 0; f < frameCount; f++) {
+                record.set(part.imageData[f] ?? [], Sprite.HEADER_BYTES + f * Sprite.FRAME_BYTES);
             }
-            at += recordSize;
+            return record;
         });
-        return data;
     }
+}
+
+function joinBytes(chunks) {
+    const out = new Uint8Array(chunks.reduce((sum, chunk) => sum + chunk.length, 0));
+    let at = 0;
+    for (const chunk of chunks) {
+        out.set(chunk, at);
+        at += chunk.length;
+    }
+    return out;
 }
 
 // Make available globally for browser and Node.js testing

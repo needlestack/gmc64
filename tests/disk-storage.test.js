@@ -236,8 +236,7 @@ describe('autosave always has room', () => {
 });
 
 describe('program autosave', () => {
-    // GMC64I with a line deleted that leaves the program impossible to save as a .PRG
-    // that loads: SAUCER's main line, but not the lines for its other parts.
+    // GMC64I, half edited: SAUCER's main line deleted, but not the lines for its other parts.
     const openHalfEdited = (page) => page.evaluate((arr) => {
         gmDisk.openInMemory(new Uint8Array(arr), 'test.d64');
         loadProgramData('GMC64I/PRG', gmDisk.loadFile('GMC64I/PRG'));
@@ -254,7 +253,7 @@ describe('program autosave', () => {
         // only what the program uses is kept
         media: [...new Set(currentProgramData.instructions.filter(i => [0x27, 0x40, 0x60].includes(i.opcode)).map(i => i.arg2))]
             .map(n => currentProgramData.mediaStore[n])
-            .map(m => m && [m.name, m.type, m.quadIndex || 0, ...['spriteFileData', 'soundFileData', 'songFileData'].map(k => Array.from(m[k] || []))]),
+            .map(m => m && [m.name, m.type, m.sprite?.partIndex, ...['record', 'soundFileData', 'songFileData'].map(k => Array.from(m[k] || []))]),
     }));
 
     test('a half-edited program comes back exactly after a reload', async () => {
@@ -277,16 +276,25 @@ describe('program autosave', () => {
         const { page, close } = await openFresh('program-editor.html');
         await openHalfEdited(page);
         const want = await state(page);
+        const wantIndices = [...new Set(want.lines.filter(l => [0x27, 0x40, 0x60].includes(l[2])).map(l => l[3]))];
         await page.evaluate(() => {
             const bytes = (b) => b && Array.from(b);
+            const loaded = parseProgramData(gmDisk.loadFile('GMC64I/PRG'));
+            const lost = currentProgramData.instructions.find(i => i.instructionName === 'sprite 3 is -sauce').arg2;
             localStorage.removeItem('gm_session_program-editor');
             localStorage.setItem('gm_savedProgram', '{"fileName":"X","fileData":[]}');
             localStorage.setItem('gm_editedProgram', JSON.stringify({
                 programName: 'gmc64i', selectedLineIndex,
                 instructions: currentProgramData.instructions.map(i => ({ label: i.label, arg1: i.arg1, opcode: i.opcode, arg2: i.arg2,
                     instructionName: [0x2B, 0x3B].includes(i.opcode) ? i.instructionName : undefined, printBytes: i.printBytes })),
-                mediaStore: currentProgramData.mediaStore.map(m => m && { name: m.name, type: m.type, quadIndex: m.quadIndex || 0,
-                    spriteFileData: bytes(m.spriteFileData), soundFileData: bytes(m.soundFileData), songFileData: bytes(m.songFileData) }),
+                // A multi-part sprite was one joined block in part 1's entry, behind 5 bytes, and
+                // empty entries for the rest. One of -SAUCE's records is left out, as when its
+                // line was missing from the program.
+                mediaStore: currentProgramData.mediaStore.map((m, i) => m && { name: m.name, type: m.type,
+                    quadIndex: m.sprite?.partIndex ?? 0,
+                    spriteFileData: m.sprite?.partIndex === 0 ? [0, 0, 0, 0, 0, ...partsOfSprite(loaded, i)
+                        .filter(n => n !== lost).flatMap(n => Array.from(loaded.mediaStore[n].record))] : null,
+                    soundFileData: bytes(m.soundFileData), songFileData: bytes(m.songFileData) }),
             }));
             // Stop the debounced save of this page from writing the new format meanwhile
             GMTools.session.save = () => true;
@@ -296,6 +304,11 @@ describe('program autosave', () => {
         const got = await state(page);
         const keys = await page.evaluate(() => Object.keys(localStorage).filter(k => /Program$|session_program/.test(k)));
         await close();
+        // The line for the lost part says so, and nothing else changed
+        const line = want.lines.find(l => l[4] === 'sprite 3 is -sauce');
+        want.media = want.media.filter((_, i) => i !== wantIndices.indexOf(line[3]));
+        want.lines = want.lines.map(l => l[3] === line[3] && l[2] === 0x27 ? [l[0], l[1], l[2], 0, 'sprite 3 is [      ]', l[5]] : l);
+        got.media = got.media.filter(Boolean);   // index 0, "none chosen", has no entry
         expect(got).toEqual(want);
         expect(keys).toEqual(['gm_session_program-editor']);
     }, 20000);

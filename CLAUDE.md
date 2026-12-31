@@ -63,7 +63,7 @@ This document is the internal engineering reference — architecture, file forma
 
 **AST execution with parent pointers:** Programs parsed into tree with `.parent` and `.parentIndex`. Jumps can target any label. No execution stack needed.
 
-**Per-slot sprite instances:** 8 sprite slots, each gets own SpriteGroup instance. Critical for games where same sprite appears in multiple slots with different colors.
+**Eight independent sprite slots:** each shows one hardware sprite, as on the C64. There is no multi-part object at runtime; a part's slot follows its main's. Slots showing the same sprite share it, and colors a program sets are kept in the slot. See "Multi-Part Sprites".
 
 **Lazy palette resolution:** Sprites/scenes store C64 color indices (0-15), not RGB. Resolved at render time. Color changes just set dirty flag.
 
@@ -96,7 +96,7 @@ This document is the internal engineering reference — architecture, file forma
 The editor maintains two sources of truth for program state:
 
 1. **AST** (`currentProgramData.instructions`) - The instruction list, editable by the user
-2. **Media Store** (`currentProgramData.mediaStore`) - JS array of media objects (SpriteGroup, gmSound, gmScene, gmMusic)
+2. **Media Store** (`currentProgramData.mediaStore`) - JS array of media objects (Sprite, gmSound, gmScene, gmMusic)
 
 **IMPORTANT:** The JS property is `mediaStore`, NOT to be confused with "data page" which refers to raw binary data in PRG files. The mediaStore is a collection of JS objects, NOT raw binary data.
 
@@ -104,9 +104,10 @@ The editor maintains two sources of truth for program state:
 
 ```javascript
 mediaStore[0] = null;  // Index 0 unused
-mediaStore[1] = { name: "PLAYER", type: "sprite", sprite: SpriteGroup, spriteFileData: Uint8Array, ... }
-mediaStore[2] = { name: "BOOM",   type: "sound", soundFileData: Uint8Array, ... }
-mediaStore[3] = { name: "THEME",  type: "song",  songFileData: Uint8Array, ... }
+mediaStore[1] = { name: "SAUCER", type: "sprite", sprite: Sprite, partCount: 4, record: Uint8Array }  // part 1
+mediaStore[2] = { name: "-SAUCE", type: "sprite", sprite: Sprite, partCount: 4, record: Uint8Array }  // part 2, etc.
+mediaStore[5] = { name: "BOOM",   type: "sound", soundFileData: Uint8Array, ... }
+mediaStore[6] = { name: "THEME",  type: "song",  songFileData: Uint8Array, ... }
 // etc.
 ```
 
@@ -295,45 +296,6 @@ fixture `tests/disks/gmc64-standalone.d64` is our ALIENS export scrubbed by
 `tools/make-standalone-fixture.mjs`: every byte gmc64 doesn't extract is
 zeroed, the runtime region is verified empty.
 
-### PRG Multi-Part Sprite Parsing (CRITICAL)
-
-**ARCHITECTURAL RULE: Multi-part sprites are ALWAYS a single SpriteGroup object.**
-
-A multi-part sprite (1-4 quads) must be composed into ONE SpriteGroup instance with all quads in its internal array. Never treat quads as separate sprite objects. Why:
-- Movement, animation, position, direction, speed all apply to the whole sprite
-- Treating quads separately would require synchronizing these properties at dozens of places in the runtime code
-- Edge cases with single-object approach are manageable; normal cases with separate-object approach are a nightmare
-- The parent slot renders all quads; subsprite slots are just markers for override detection
-
-**DO:** Compose multi-part sprites at parse time into one SpriteGroup buffer.
-**DON'T:** Load each quad as a separate SpriteGroup and try to synchronize them at runtime.
-
-PRG files store each quad of a multi-part sprite as a **separate data page entry** with its own pointer. The entries may be scattered in the pointer table (not necessarily consecutive). The parser must:
-
-1. **Collect raw sprite data** from all referenced PRG indices, including header fields:
-   - `spriteNum` (byte 22): Which quad this is (1=main, 2/3/4=subsprite)
-   - `numSprites` (byte 14): Total quads in the multi-part sprite (1-4)
-
-2. **Analyze instruction order** to find pairings. When program does:
-   ```
-   sprite 1 is SAUCER   // main sprite, numSprites=4
-   sprite 2 is -SAUCE   // subsprite quad 2
-   sprite 3 is -SAUCE   // subsprite quad 3
-   sprite 4 is -SAUCE   // subsprite quad 4
-   ```
-   The parser looks for "slot 1 = main" followed by N-1 consecutive "slot N = sub" assignments.
-   **IMPORTANT:** A 4-quad sprite needs 3 subsprite pairings, not just 1!
-
-3. **Compose multi-part sprites** by concatenating main + all subsprite data into one SpriteGroup buffer.
-
-4. **Build clean mediaStore** with new sequential indices (not PRG's scattered indices).
-
-5. **Remap instruction args** to point to new mediaStore indices.
-
-**Test cases:** Always verify with 1-quad, 2-quad, 3-quad, and 4-quad sprites — GMC64I/PRG embeds the 4-quad SAUCER which exercises the worst-case path.
-
-Note: Sprites/sounds embedded in PRG files do NOT have the 5-byte magic header that standalone .SPR/.SND files have.
-
 ### PRG Parsing & Serialization (gmParser.js)
 
 **Parsing:** `parseProgramData(fileData)` extracts:
@@ -445,187 +407,81 @@ you're writing a one-off script, either put it in `dev/` and run
 `node --experimental-vm-modules /absolute/path/to/script.mjs` and
 absolute-path the `import`s.
 
-## Multi-Part Sprites (CRITICAL - Read This!)
+## Multi-Part Sprites
 
-**This section documents a design pattern that has caused repeated confusion. READ CAREFULLY.**
+GameMaker can join up to 4 C64 hardware sprites into one bigger one (up to 48×42 pixels), called a
+multi-part or quad sprite. **Only the sprite file and the sprite maker know them as one thing.** A
+program, and GameMaker running it, has eight separate sprites, one per slot, that can follow each
+other. gmc64 used to treat them as one object at runtime and got the edge cases wrong. The rules
+below were measured by playing 110 sequences on real GameMaker; `tests/multipart-gamemaker.test.js`
+checks gmc64 against those recordings.
 
-GameMaker allows combining up to 4 C64 hardware sprites into one logical "multi-part" sprite (also called "quad sprites"). This enables larger sprites (up to 48×42 pixels).
+### Three places, two classes
 
-### CRITICAL: Storage Format Difference (SPR vs PRG)
+| Where | What it holds |
+|---|---|
+| `.SPR` file, sprite maker | `SpriteGroup`: every part, sharing one `header` |
+| `.PRG`, mediaStore | one asset per part, each a `Sprite` with its own `record`. `sprite.partIndex` is 0-3 (0 = main), `partCount` is how many the whole has |
+| Running program | `vm.sprites[0..7]`, each showing one asset |
 
-**This is the #1 source of bugs. Understand this completely.**
+A **record** is one part's 32-byte header plus its frames, and is the same in both files. A `.SPR` is
+a 5-byte signature, then its records; a program stores each record as its own asset. The first
+header is sometimes described as 37 bytes because the signature was counted in, and mixing the two
+once shifted every other part by 5 bytes. Use `Sprite.HEADER_BYTES` and `recordSize`, never a 37.
 
-| Aspect | Standalone .SPR File | PRG Embedded Data |
-|--------|---------------------|-------------------|
-| Storage | All 4 quads in ONE contiguous file | Each quad is a SEPARATE data page entry |
-| Pointers | N/A (single file) | 4 separate pointers in pointer table |
-| Main header `numSprites` | 4 (matches actual data) | 4 (but only 1 quad of data at this pointer!) |
-| Data at main pointer | All 4 quads (~1600 bytes) | Only quad 0 (~400 bytes) |
+- File → assets: `group.records()`, then `spriteAsset(record)` for each
+- Assets → file: `SpriteGroup.fromRecords(records)`
 
-**Example from GMC64I/PRG (SAUCER sprite, 4 quads):**
+A part's header says how many parts the whole sprite has, even when only that part is present. That
+is normal (a program may use any subset), so never read past a record because of it.
+
+### In a program
+
+Each part has its own line and its own asset:
 ```
-Pointer table has 4 entries:
-  → main sprite "SAUCER" (header says numSprites=4, but only one quad's bytes here)
-  → subsprite "-SAUCE"
-  → subsprite "-SAUCE"
-  → subsprite "-SAUCE"
-
-Each entry: 32-byte header + frames × 64 bytes
-Total sprite data is split across all 4 entries.
-```
-
-**Why this matters:** If you create a SpriteGroup from just the main entry's bytes, the header says `numSprites=4` but there's only 1 quad of actual data. SpriteGroup will try to read 4 quads and either crash or read garbage.
-
-### Two Entry Points → Same Normalized Structure
-
-Sprites can be loaded from two different sources, each requiring different handling to produce the same normalized mediaStore structure:
-
-| Aspect | Disk-Loaded (program-editor.html) | PRG-Loaded (gmParser.js) |
-|--------|---------------------------|--------------------------|
-| Source | .SPR file from D64 disk | Embedded in PRG binary data page |
-| Input format | Single contiguous file | Separate entries per quad |
-| Concatenation | Not needed | Required before parsing |
-| Trigger | User picks sprite in editor | Parsing PRG at load time |
-| Also creates | Instructions for subsprite slots | Nothing (instructions in PRG) |
-
-**Both normalize to the same structure. Markers are identified by
-`quadIndex > 0` (the main entry has `quadIndex: 0`):**
-```
-mediaStore[N]:   { sprite: SpriteGroup, quadIndex: 0 }  // ONE SpriteGroup with all quads
-mediaStore[N+1]: { sprite: null, quadIndex: 1 }      // Empty marker
-mediaStore[N+2]: { sprite: null, quadIndex: 2 }      // Empty marker
-mediaStore[N+3]: { sprite: null, quadIndex: 3 }      // Empty marker
+sprite 1 is SAUCER    ; part 1, slot 1
+sprite 2 is -SAUCE    ; part 2, and slot 2 now follows slot 1
 ```
 
-**Disk-loaded flow (program-editor.html):**
-1. Load .SPR file (already contiguous with all quads)
-2. Pass entire file to `new SpriteGroup(fileData)`
-3. Store SpriteGroup in main entry, create empty markers for quads 1-3
+Loading, saving and running never need to know which parts belong together, so any line can be
+deleted and the program still saves and reopens. Two places do need it:
+- **Export Game Assets to New Disk** rebuilds `.SPR` files with `partsOfSprite`. It pairs parts by the
+  program's own lines first, because different sprites can share part names (HEROE1 and HEROE2 both
+  have `-HEROE`). A sprite with parts missing is skipped and reported.
+- **The editor's picker** (`updatePartLines`) writes a line per part when you choose a sprite, and
+  removes the previous sprite's part lines. GameMaker leaves those behind; we tidy them on purpose.
 
-**PRG-loaded flow (gmParser.js):**
-1. Peek at header to get `numSprites`
-2. If `numSprites > 1`, collect data from consecutive pointer table entries
-3. Concatenate chunks into one buffer
-4. Pass concatenated buffer to `new SpriteGroup(spriteFileData)`
-5. Store SpriteGroup in main entry, mark subsprite indices as empty markers
+If an asset's data is missing or damaged, `unsetMissingSprites` blanks the lines using it and the
+editor says so. Older gmc64 saves are 1 byte short in the last frame; those load, padded with 0.
 
-The code is intentionally NOT deduplicated because the input formats and contexts are fundamentally different. Both flows achieve the same result: ONE SpriteGroup managing all quads, with empty markers for pointer table indexing.
+### Rules at runtime (measured)
 
-### Standalone .SPR Files (Simple Case)
+1. `sprite N is <part q>` shows that part, and slot N **follows** slot N-(q-1), whatever is there.
+2. A follower takes its position (plus its offset), frame, animation speed and color 1 from the slot
+   it follows. Setting those on it does nothing. Its own speed and direction are remembered for
+   later. Reading its x or y gives where it really is.
+3. `sprite N is X` when N already shows X does nothing: frame and color carry on. "X" means the same
+   asset; an identical copy at another index counts as a different sprite.
+4. A different sprite in a slot releases its followers: they stay put, keep animating, and obey their
+   own commands from then on.
+5. A single sprite put in a following slot starts where the part was, at its animation speed.
+6. `clear` clears the followers too, moves the slot to 172,250 (off screen), and keeps speed,
+   direction, animation speed and over/under. An empty slot goes on moving. Clearing a follower
+   hides only that part.
+7. A different sprite resets color 1 to the sprite's own.
+8. Over/under and collision are per slot.
+9. **Colors 2 and 3 are one pair for all eight sprites.** One the program sets stays set. Otherwise the
+   lowest-numbered slot with a multicolor sprite decides, even after it is cleared. A slot that never
+   had a sprite counts too, and gives leftover memory: 9 for color 3, varying for color 2.
 
-All quad data is contiguous in one file:
-```
-[5-byte signature][32-byte header][quad0 frames][32-byte header][quad1 frames]...
-```
+### How the runtime does it
 
-Pass the entire file to SpriteGroup → it parses all quads automatically.
+`slot.follows` is the index of the slot it follows, like a foreign key, and nothing is copied. Drawing,
+collision and `set v = sprite N x` all ask `spritePosition(i)`, `spriteFrame(i)`, `spriteColors(i)` and
+`sharedColors()`, which look values up through the link. So changing the main needs no update anywhere
+else. Only `_stopFollowing(i)` writes values down, at the moment a slot becomes independent.
 
-### One record layout (.SPR and PRG)
-
-A part's record is the same 32-byte header plus frames in both places. A `.SPR` file puts a
-5-byte signature in front of the first; a program stores each record as its own asset, without
-it. The first header is sometimes described as 37 bytes because it was counted with the
-signature, and mixing the two counts once shifted every other part by 5 bytes. Use
-`Sprite.HEADER_BYTES` and `part.recordSize`, never a 37.
-
-### Runtime Structure
-
-**mediaStore entries:**
-```
-mediaStore[N]:   { sprite: SpriteGroup, spriteFileData: bytes, quadIndex: 0 }  // MAIN
-mediaStore[N+1]: { sprite: null, spriteFileData: null, quadIndex: 1 }       // EMPTY marker
-mediaStore[N+2]: { sprite: null, spriteFileData: null, quadIndex: 2 }       // EMPTY marker
-mediaStore[N+3]: { sprite: null, spriteFileData: null, quadIndex: 3 }       // EMPTY marker
-```
-
-**CRITICAL:** Marker entries are EMPTY (sprite: null). Only the main entry has the SpriteGroup.
-At runtime, marker slot assignments are no-ops - the parent slot already renders all quads.
-
-**runtime slots:**
-```
-slot[N]:   { spriteInstance: SpriteGroup, isSubsprite: false }  // renders all 4 quads
-slot[N+1]: { spriteInstance: null, isSubsprite: true, parentSlotIdx: N }  // empty
-slot[N+2]: { spriteInstance: null, isSubsprite: true, parentSlotIdx: N }  // empty
-slot[N+3]: { spriteInstance: null, isSubsprite: true, parentSlotIdx: N }  // empty
-```
-
-### Serialization (Back to PRG)
-
-When saving to PRG format:
-1. Iterate through mediaStore entries in index order
-2. Skip marker entries (quadIndex > 0) - they're handled when processing main
-3. For each main sprite entry with `numQuads > 1`:
-   - Write quad 0 data at main entry's pointer
-   - Look at consecutive mediaStore indices (idx+1, idx+2, idx+3)
-   - Verify each is a marker (`quadIndex` matches 1, 2, 3)
-   - Decompose the SpriteGroup: extract each quad's data and write at marker's pointer
-4. Use `group.parts[quadIndex].recordSize` for a quad's size
-
-**IMPORTANT:** Markers must be at consecutive mediaStore indices after the main entry.
-Both disk-loaded and PRG-loaded paths guarantee this by design.
-
-### Detecting Subsprites
-
-Marker entries have:
-- `quadIndex: 1, 2, or 3` (the canonical identifier — main entries have `quadIndex: 0`)
-- `sprite: null` and `spriteFileData: null` (no data of their own)
-- Name starting with '-' (e.g., "-SAUCE" vs "SAUCER") — convention only
-
-### Common Mistakes (DON'T DO THESE)
-
-❌ Passing only main entry's bytes to SpriteGroup (will fail for multi-quad)
-❌ Creating separate SpriteGroup objects for each quad
-❌ Storing sprite references in marker entries (markers are empty!)
-❌ Assuming PRG storage matches .SPR file storage
-
-### Subsprite Override and Restoration
-
-GMC64 allows temporarily replacing a subsprite quad with a different sprite, then restoring it later. This is used for effects like lasers appearing/disappearing from a spaceship.
-
-**Override (assigning a different sprite to a subsprite slot):**
-```
-sprite 1 is ALIENS    ; Load 2-quad sprite into slots 1-2
-sprite 2 is LASER     ; Override quad 1 with LASER sprite
-```
-
-What happens on override:
-- Parent sprite (slot 1) stops rendering the overridden quad (`skipQuads` Set)
-- Overriding sprite appears independently at the quad's current position
-- Inherits: position, animation speed
-- Does NOT inherit: movement (speed/direction default to 0), colors
-- The slot becomes independent (`isSubsprite=false`) but preserves original parent info
-
-**Restoration (reassigning the original marker):**
-```
-sprite 2 is -ALIEN    ; Restore original subsprite
-```
-
-What happens on restoration:
-- Overriding sprite is cleared
-- Slot reverts to subsprite mode (`isSubsprite=true`)
-- Parent resumes rendering that quad (removed from `skipQuads`)
-- Quad moves/animates with parent as before
-
-**Restoration after clear:**
-```
-sprite 2 is LASER     ; Override
-clear sprite 2        ; Clear the override
-sprite 2 is -ZEPLI    ; Still restores correctly
-```
-
-The `originalParentSlotIdx` is preserved across clears, so restoration works even after the overriding sprite is cleared.
-
-**Implementation details:**
-- `originalParentSlotIdx` and `originalQuadIndex` preserve the original relationship across overrides and clears
-- Restoration is detected when ALL of these are true:
-  1. Slot was originally a subsprite (`originalParentSlotIdx >= 0`)
-  2. Slot is not currently a subsprite (`!isSubsprite`)
-  3. Entry has no sprite data (marker or invalid)
-  4. Parent still has this quad in `skipQuads`
-  5. Marker's `quadIndex` matches slot's `originalQuadIndex`
-- If marker's quadIndex doesn't match (e.g., assigning quad 2's marker to a quad 1 slot), the quad is blanked
-- This applies both to normal subsprite slots AND overridden/cleared slots
-- Collision detection works correctly: parent only checks quad 0, overridden slot has its own hitbox
+**Don't** read `slot.x`, `slot.y` or `slot.animFrame` of a slot that may be following; they are stale.
 
 ## Cross-editor conventions
 
@@ -673,10 +529,10 @@ grow must be counted in the reserve. If an autosave fails anyway (storage full f
 before the reserve existed, or blocked), a warning stays up until one succeeds, and
 ejecting a disk retries it.
 
-**The program autosave is not a .PRG.** A half-edited program can be one that
-doesn't load back: delete `sprite 1 is SAUCER` but keep its `sprite 2 is -SAUCE`
-lines, and `parseProgramData` throws on the result. The slot holds the editor's own
-state, packed (`packProgramSession` in program-editor.html).
+**The program autosave is not a .PRG.** A .PRG doesn't hold the program's scenes, or sprites that have
+no line yet. The slot holds the editor's own state, packed (`packProgramSession` in
+program-editor.html). Autosaves from before each part was its own asset are converted when opened
+(`splitJoinedSprites`).
 
 ### Shared disk picker (`GMDiskPicker`)
 
@@ -796,7 +652,7 @@ Format / runtime tests (node, no browser):
 | `gmScene.test.js` | Scene parsing, pixel buffer, serialization |
 | `gmSound.test.js` | Sound effect parsing |
 | `gmMusic.test.js` | Music parsing, note data |
-| `multipart-gamemaker.test.js` | Multi-part sprites against 110 recordings of real GameMaker. Its golden file is a measurement: never regenerate it from gmc64. Sequences gmc64 still gets wrong are listed as `KNOWN_DIFFERENT` |
+| `multipart-gamemaker.test.js` | Multi-part sprites against 110 recordings of real GameMaker. Its golden file is a measurement: never regenerate it from gmc64. Also checks the shared sprite colors, measured the same way |
 | `gmParser.test.js` | PRG parsing, serialization round-trip, mediaStore shape |
 | `gmRuntime.test.js` | VM execution, input simulation, frame goldens, collision |
 | `standalone-bundle.test.js` | Asserts `js/standalone-source.js` is in sync with `play.html` + the runtime JS it inlines |
@@ -850,7 +706,7 @@ for (let i = 0; i < steps; i++) {
 }
 ```
 
-**Some programs hide sprites by moving them to x=0 rather than setting `visible=false`.** Check position, not visibility.
+**Some programs hide sprites by moving them to x=0 rather than clearing them.** Check position, not just `slot.asset`.
 
 **Golden files are in `tests/golden/`.** Regenerate with `cd dev && npm run generate-golden` after intentional changes.
 
@@ -873,7 +729,7 @@ The IP-clean test disk is `tests/disks/gmc64-test.d64`. Its two programs:
 
 ## Resolved Issues
 
-**Multi-quad sprite snow-crash:** Fixed. Multi-quad sprites were being serialized with `sizeInBytes` (sum of all quads) instead of single-quad size. (Now `Sprite.recordSize`.) PRG files store each quad as separate data page entry.
+**Multi-quad sprite snow-crash:** Fixed. Multi-part sprites were serialized with the size of all their parts instead of one. Each part is now its own asset, saved from its own record.
 
 **Comment corruption:** Fixed. Was caused by the multi-quad sprite bug — oversized sprite data overwrote subsequent entries including comments.
 

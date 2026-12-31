@@ -210,14 +210,14 @@ function captureState(vm) {
         // Sprites (8 slots)
         sprites: vm.sprites.map((slot, i) => ({
             slot: i + 1,
-            visible: slot.visible,
-            name: slot.spriteName,
-            x: Math.round(slot.x * 100) / 100,
-            y: Math.round(slot.y * 100) / 100,
+            visible: slot.asset !== null,
+            name: slot.asset?.name ?? null,
+            x: Math.round(vm.spritePosition(i).x * 100) / 100,
+            y: Math.round(vm.spritePosition(i).y * 100) / 100,
             speed: slot.speed,
             direction: slot.direction,
             animSpeed: slot.animSpeed,
-            currentFrame: slot.currentFrame
+            currentFrame: vm.spriteFrame(i)
         })),
 
         // Scenes
@@ -514,14 +514,10 @@ describe('gmRuntime - collision detection', () => {
         // Check that visible sprites have valid hitboxes
         for (let i = 0; i < 8; i++) {
             const slot = vm.sprites[i];
-            if (slot.visible && slot.spriteInstance) {
-                const hitboxes = vm.getAllHitboxes(i);
-                expect(hitboxes.length).toBeGreaterThan(0);
-
-                for (const hitbox of hitboxes) {
-                    expect(hitbox.width).toBeGreaterThan(0);
-                    expect(hitbox.height).toBeGreaterThan(0);
-                }
+            if (slot.asset) {
+                const hitbox = vm.getHitbox(i);
+                expect(hitbox.width).toBeGreaterThan(0);
+                expect(hitbox.height).toBeGreaterThan(0);
             }
         }
     });
@@ -554,20 +550,20 @@ describe('gmRuntime - collision detection', () => {
     // Method: blank the scene, then paint one scene pixel at a time under the 4-quad
     // SAUCER and record which slots report a hit.
     test('multi-part sprite: each quad slot reports its own scene-color hits', () => {
-        const { vm } = loadProgram(disk, 'GMC64I/PRG');
+        const { vm, programData } = loadProgram(disk, 'GMC64I/PRG');
         runSteps(vm, 200);   // past setup, so a scene is showing
         // Put SAUCER (GMC64I's 4-quad sprite) in slots 0-3 the way a program does:
         // "sprite 1 is SAUCER", then "sprite 2/3/4 is -SAUCE" for its quads.
         const main = vm.mediaStore.findIndex((m) => m && m.type === 'sprite' && m.name.trim().toLowerCase() === 'saucer');
-        const subs = vm.mediaStore.map((m, i) => (m && m.parentMediaIndex === main ? i : -1)).filter((i) => i >= 0);
+        const subs = globalThis.partsOfSprite({ instructions: programData.instructions, mediaStore: vm.mediaStore }, main).slice(1);
         expect(main).toBeGreaterThan(0);
         expect(subs.length).toBe(3);
         vm.executeInstruction({ opcode: 0x27, arg1: 0, arg2: main });
         subs.forEach((m, k) => vm.executeInstruction({ opcode: 0x27, arg1: k + 1, arg2: m }));
         const parent = 0;
-        vm.sprites[0].x = 60; vm.sprites[0].y = 100; vm.sprites[0].visible = true;
+        vm.sprites[0].x = 60; vm.sprites[0].y = 100;
         const slots = [parent, parent + 1, parent + 2, parent + 3];
-        expect(slots.slice(1).every((i) => vm.sprites[i].isSubsprite)).toBe(true);
+        expect(slots.slice(1).every((i) => vm.sprites[i].follows === parent)).toBe(true);
 
         const scene = vm.scenes[vm.activeScene];
         for (let y = 0; y < 200; y++) for (let x = 0; x < 160; x++) scene.setPixel(x, y, 0);

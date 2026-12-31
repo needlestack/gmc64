@@ -242,22 +242,19 @@ export function findMediaIdx(pd, type, name) {
 }
 
 /**
- * Add a sprite to the mediaStore. Constructs a SpriteGroup instance from the
- * bytes so the serializer knows how to emit it. Returns the assigned index.
+ * Add a sprite to the mediaStore from the bytes of a .SPR file, one entry per part.
+ * Returns the index of part 1; parts 2-4, if any, follow it. Each needs its own
+ * "sprite N is" line to show.
  */
 export function addSprite(pd, name, spriteFileData) {
     if (!globalThis.SpriteGroup) {
         throw new Error('addSprite: globalThis.SpriteGroup not loaded — call bootstrap() first');
     }
-    const entry = {
-        name: name.padEnd(6, ' ').substring(0, 6),
-        type: 'sprite',
-        sprite: new globalThis.SpriteGroup(spriteFileData),
-        spriteFileData,
-        quadIndex: 0,
-    };
-    pd.mediaStore.push(entry);
-    return pd.mediaStore.length - 1;
+    const group = new globalThis.SpriteGroup(spriteFileData);
+    group.setName(name);
+    const index = pd.mediaStore.length;
+    pd.mediaStore.push(...group.records().map(globalThis.spriteAsset));
+    return index;
 }
 
 /**
