@@ -538,3 +538,47 @@ describe('gmParser - print text stored between the pieces of a multi-part sprite
         }
     });
 });
+
+describe('gmParser - embedded sounds and songs', () => {
+    // Neither has a stored size we rely on: a sound's length comes from its frame count, a
+    // song's from its third end-of-channel marker. The parser used to keep everything from the
+    // item to the end of the program file, which the program editor's autosave then stored
+    // once per sound and song.
+    test('each holds its own bytes and nothing after them', () => {
+        currentDisk = new D64(new Uint8Array(readFileSync(join(DISKS_DIR, 'gmc64-test.d64'))));
+        let sounds = 0, songs = 0;
+        for (const fileName of ['GMC64I/PRG', 'ALIENS/PRG']) {
+            for (const entry of parseProgramData(currentDisk.readFile(fileName)).mediaStore) {
+                if (entry?.type === 'sound') {
+                    sounds++;
+                    const frames = new gmSound(entry.soundFileData).frames.length;
+                    expect(entry.soundFileData.length).toBe(18 + 16 * frames);
+                } else if (entry?.type === 'song') {
+                    songs++;
+                    const notes = new gmMusic(entry.songFileData).channels.flat().length;
+                    // FF FF ends each channel, but gmc64 before 2026-10 ended the last with one FF
+                    // (GMC64I's song is one of those)
+                    const endMarkers = entry.songFileData.at(-2) === 0xFF ? 6 : 5;
+                    expect(entry.songFileData.length).toBe(34 + 2 * notes + endMarkers);
+                }
+            }
+        }
+        expect(sounds).toBeGreaterThan(0);
+        expect(songs).toBeGreaterThan(0);
+    });
+
+    test('a song longer than 5000 bytes survives a save', () => {
+        // The save used to stop looking for the song's end at 5000 bytes and cut it there.
+        const song = gmMusic.createBlank({ name: 'LONG' });
+        const note = { durationByte: 0x07, pitch: 0x26, isRest: false, isNullSlot: false, isTied: false, duration: 1 };
+        song.channels = [1500, 1000, 500].map(n => Array.from({ length: n }, () => ({ ...note })));
+        const bytes = song.serialize();
+        expect(bytes.length).toBeGreaterThan(5000);
+        const program = {
+            instructions: [{ label: 0, arg1: 0, opcode: 0x60, arg2: 1, instructionName: 'song is LONG' }],
+            mediaStore: [null, { name: 'LONG  ', type: 'song', songFileData: bytes }],
+        };
+        const saved = parseProgramData(serializeProgram(program)).mediaStore[1].songFileData;
+        expect(new gmMusic(saved).channels.map(c => c.length)).toEqual([1500, 1000, 500]);
+    });
+});

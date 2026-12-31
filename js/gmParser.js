@@ -98,6 +98,32 @@ function isMarkerEntry(entry) {
     return !!entry && (entry.quadIndex || 0) > 0;
 }
 
+// How long an embedded sound or song is, given bytes that start 5 before it (where a .SND/.SNG
+// file has its magic) and may run on past its end. A program stores no length for either that we
+// rely on, so it comes from the content. Both return the size including those 5 bytes, which is
+// also the size of the matching file. Used to load a program and to save one, so they can't disagree.
+function soundFileSize(bytes) {
+    return gmSound.HEADER_SIZE + bytes[17] * gmSound.FRAME_SIZE;   // byte 17 = frame count
+}
+// Notes start at byte 34 as <duration> <pitch> pairs, and each of the 3 channels ends FF FF. Files
+// saved by gmc64 before 2026-10 end the last channel with a single FF: accept both. Mirrors
+// gmMusic.parse(). No upper limit: a long song must not be cut short.
+function songFileSize(bytes) {
+    let pos = 34;
+    for (let channelsEnded = 0; pos < bytes.length && channelsEnded < 3; ) {
+        if (bytes[pos] !== 0xFF) {
+            pos += 2;
+        } else if (bytes[pos + 1] === 0xFF) {
+            channelsEnded++;
+            pos += 2;
+        } else {
+            pos++;   // single FF: end of song
+            break;
+        }
+    }
+    return pos;
+}
+
 // Parse program from file data
 // Returns: { instructions, labelMap, mediaStore, dataTables, missingScenes }
 // - instructions: Array of instruction objects with opcode, args, and formatted names
@@ -539,7 +565,8 @@ function parseProgramData(fileData) {
 
         } else if (entryType === 'song') {
             try {
-                songFileData = fileData.slice(dataStart - 5);
+                const toEnd = fileData.slice(dataStart - 5);
+                songFileData = toEnd.slice(0, songFileSize(toEnd));
             } catch (e) {
             }
             mediaStore[mediaIdx] = { name: name, type: 'song', songFileData: songFileData };
@@ -547,7 +574,8 @@ function parseProgramData(fileData) {
 
         } else if (entryType === 'sound') {
             try {
-                soundFileData = fileData.slice(dataStart - 5);
+                const toEnd = fileData.slice(dataStart - 5);
+                soundFileData = toEnd.slice(0, soundFileSize(toEnd));
             } catch (e) {
             }
             mediaStore[mediaIdx] = { name: name, type: 'sound', soundFileData: soundFileData };
@@ -1315,50 +1343,10 @@ function serializeProgram(programData, originalFileData = null) {
             // Single-quad sprite falls through to normal rawData writing below
         } else if (entry.type === 'sound' && entry.soundFileData) {
             rawData = entry.soundFileData;
-            // Sound size: header (18) + frames (16 each) - magic (5) = 13 + 16*frames
-            // frameCount is at byte 17 in the file (with magic), or byte 12 without
-            const frameCount = rawData[17];  // Byte 17 has frame count (with magic prefix)
-            dataSize = (gmSound.HEADER_SIZE - 5) + (frameCount * gmSound.FRAME_SIZE);
+            dataSize = soundFileSize(rawData) - 5;   // without the 5 fake magic bytes
         } else if (entry.type === 'song' && entry.songFileData) {
             rawData = entry.songFileData;
-            // Songs are variable length. Format:
-            //   [0-1]:   Load address
-            //   [2-4]:   Magic "GEK"
-            //   [5-10]:  Name (6 bytes)
-            //   [11-19]: Unknown
-            //   [20]:    Tempo
-            //   [21-23]: Instruments
-            //   [24-26]: FF FF FF delimiter
-            //   [27-33]: Preamble
-            //   [34+]:   Note data (<duration> <pitch> pairs)
-            //   Each channel ends with FF FF (GameMaker's files), but files saved by
-            //   gmc64 before 2026-10 end the last channel with a single FF -- accept both.
-            // Parse through to find actual end.
-            const maxSearch = Math.min(rawData.length, 5000);
-            let pos = 34;  // Note data starts at byte 34
-            let channelsEnded = 0;
-
-            while (pos < maxSearch && channelsEnded < 3) {
-                const byte = rawData[pos];
-                if (byte === 0xFF) {
-                    if (pos + 1 < maxSearch && rawData[pos + 1] === 0xFF) {
-                        // FF FF = end of channel
-                        channelsEnded++;
-                        pos += 2;
-                    } else {
-                        // Single FF = end of file
-                        pos++;
-                        break;
-                    }
-                } else {
-                    // Skip duration/pitch pair
-                    pos += 2;
-                }
-            }
-            // dataSize = bytes from rawData[5] to rawData[pos-1] inclusive
-            dataSize = pos - 5;
-            // Ensure we include at least the header (29 bytes without magic)
-            dataSize = Math.max(dataSize, 29);
+            dataSize = songFileSize(rawData) - 5;    // without the 5 fake magic bytes
         } else if (entry.type === 'scene') {
             // Scenes: only store the 6-byte name (PETSCII encoded)
             // The actual scene data is loaded from .PIC files on disk
