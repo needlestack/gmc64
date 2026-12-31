@@ -1556,21 +1556,25 @@ describe('editor — find command', () => {
 //   1. entry.name is always 6-char-padded throughout the system (parser
 //      invariant — see gmParser.js parseProgramData and the comment block
 //      there). Tests inject already-padded names to mirror that.
-//   2. saveCurrentProgramState builds sceneFileName from entry.name + '/PIC'
+//   2. restoring builds the scene's filename from entry.name + '/PIC'
 //      with no extra processing. The invariant means the filename is
 //      automatically the GM-correct form ("STARS /PIC", trailing space
 //      significant). This describe pins that behavior so a future "let's
 //      trim again" change is loud.
-describe('editor — session save records scene filenames with GM-style padding', () => {
+describe('editor — session restore looks scenes up by GM-style padded filenames', () => {
     async function probeSavedSceneFilename(page, sceneName) {
         return await page.evaluate((name) => {
-            currentProgramData.mediaStore.push({
+            const index = currentProgramData.mediaStore.push({
                 name, type: 'scene', scene: null
+            }) - 1;
+            currentProgramData.instructions.push({
+                label: 0, arg1: 0, opcode: 0x28, arg2: index, instructionName: ''
             });
             saveCurrentProgramState();
-            const json = JSON.parse(localStorage.getItem('gm_editedProgram'));
-            const entry = json.mediaStore.find(m => m && m.type === 'scene' && m.name === name);
-            return entry ? entry.sceneFileName : null;
+            const asked = [];
+            gmDisk.loadFile = (fileName) => { asked.push(fileName); return null; };
+            loadSavedProgram();
+            return asked.find(f => f.startsWith(name.trim())) ?? null;
         }, sceneName);
     }
 

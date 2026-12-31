@@ -26,8 +26,10 @@
 - Multi-part sprites load correctly from GameMaker programs that store print text
   between a sprite's pieces. The text used to be read as part of the sprite.
 - Saving a program no longer cuts off a very long song (over about 5,000 bytes).
-- The program editor's autosave takes less browser storage: each sound and song
-  used to be stored along with everything after it in the program.
+- Unsaved work always has room to be autosaved, in every editor. Saved disks could
+  fill the browser's storage, and autosave then stopped without saying so. Space is
+  now kept for it, and if it ever fails, a warning says so until it works again.
+- The program editor's autosave takes a fraction of the browser storage it did.
 - File names keep a leading space (" Y O U/PRG"). It used to be trimmed off,
   renaming the file on its next save.
 - Disk images with a per-sector error block (175,531 or 197,376 bytes), common

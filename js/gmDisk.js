@@ -166,8 +166,9 @@ class GMDisk {
     }
 
     /**
-     * Thrown by addToPool when localStorage has no room for another disk (browsers
-     * allow ~5MB per site; a disk is ~233KB once base64-encoded, so ~20 disks).
+     * Thrown by addToPool when localStorage has no room for another disk beside the space
+     * kept for autosaves, GMTools.session.RESERVE (browsers allow ~5MB per site; a disk is
+     * ~233KB once base64-encoded, so ~20 disks).
      * Nothing has been written. Callers open the disk with openInMemory() and say so.
      */
     static PoolFullError = class PoolFullError extends Error {
@@ -265,9 +266,12 @@ class GMDisk {
         index.push({ id, name, diskName: tempDisk.getDiskName(), hash });
         try {
             this._putDiskBytes(id, bytes);
+            // Checked with the disk in place, before the index lists it: disks may fill
+            // storage only up to the space kept for the editors' autosaves.
+            if (!GMTools.session.hasRoom()) throw new GMDisk.PoolFullError(name);
             this._savePoolIndex(index);
         } catch (e) {
-            // Either write can hit the quota. Remove the bytes if they landed, so a
+            // Either write can hit the quota, or leave too little room. Remove the bytes if they landed, so a
             // failed add leaves no orphaned data taking up the space it ran out of.
             localStorage.removeItem(this.POOL_DATA_PREFIX + id);
             if (GMDisk._isQuotaError(e)) throw new GMDisk.PoolFullError(name);
@@ -283,6 +287,7 @@ class GMDisk {
         const index = this.getPool().filter(e => e.id !== id);
         this._savePoolIndex(index);
         localStorage.removeItem(this.POOL_DATA_PREFIX + id);
+        GMTools.session.retry();   // the space may be what a failed autosave was waiting for
     }
 
     /**

@@ -289,6 +289,23 @@ button:disabled:hover {
     z-index: 1000;
 }
 
+/* Autosave failure (GMTools.session). Stays up until a save succeeds. Above the popups:
+   the fix is to eject a disk, which happens in one. */
+.gm-autosave-warning:not([hidden]) {
+    position: fixed;
+    bottom: 0;   /* the top would cover the editors' buttons */
+    left: 0;
+    right: 0;
+    z-index: 1100;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 12px;
+    padding: 6px 12px;
+    background: var(--c64-yellow);
+    color: var(--c64-black);
+}
+
 /* ==========================================================================
    POPUP DIALOG
    ========================================================================== */

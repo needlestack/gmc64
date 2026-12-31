@@ -1633,7 +1633,7 @@ function initApp() {
     // window was missed during AudioContext suspension.
     // Shared disk picker: fallback for URL-driven ?disk=X with 2+ PRGs,
     // plus window-level drag-and-drop of .d64 files anywhere in the
-    // editor. On pick, loadProgramData + saveProgram mirror what
+    // editor. On pick, loadProgramData + saveCurrentProgramState mirror what
     // showFilePopup's onSelect used to do.
     picker = GMDiskPicker.mount(document.body, {
         extension: '/PRG',
@@ -1641,7 +1641,7 @@ function initApp() {
         windowDropEnabled: true,
         onPickFile: (name, bytes) => {
             loadProgramData(name, bytes);
-            saveProgram(name, bytes);
+            saveCurrentProgramState();
             updateStatusInfo();
         },
         // Multi-match drop hands off to the standard file popup rather
@@ -4374,7 +4374,7 @@ function showFilePopup() {
         onSelect: (fileName, fileData) => {
             // Load first, then save the new state
             loadProgramData(fileName, fileData);
-            saveProgram(fileName, fileData);
+            saveCurrentProgramState();
             updateStatusInfo();
         },
         customButtons: [
@@ -4710,134 +4710,136 @@ function loadProgramData(fileName, fileData) {
     }
 }
 
-// Save program state when loading from disk (keeps original binary for reference)
-function saveProgram(fileName, fileData) {
-    localStorage.setItem('gm_savedProgram', JSON.stringify({
-        fileName: fileName,
-        fileData: Array.from(fileData)
-    }));
-    // Also save the current edited state
-    saveCurrentProgramState();
-}
+// === AUTOSAVE ===
+// Unsaved work goes to GMTools.session, like the other editors, in one slot named below.
+//
+// Not stored as a .PRG, though that would be simplest: a half-edited program can be one that
+// doesn't load back. (Delete "sprite 1 is SAUCER" but keep its "sprite 2 is -SAUCE" lines, and
+// parseProgramData throws.) This keeps the editor's own state, packed small enough to fit
+// GMTools.session.RESERVE:
+//   instructions  base64, 4 bytes each: label, arg1, opcode, arg2
+//   texts         { line index: { name, print } } for comments and print strings, whose text
+//                 lives on the instruction. print = printBytes, base64
+//   mediaStore    same indices as the live one; assets no instruction uses are null, or
+//                 every asset ever tried in a program would pile up here
+const SESSION_NAME = 'program-editor';
+const MEDIA_BYTES_KEYS = ['spriteFileData', 'soundFileData', 'songFileData'];
 
-// Save the current edited program state (instructions + mediaStore)
-function saveCurrentProgramState() {
-    if (!currentProgramData) {
-        localStorage.removeItem('gm_editedProgram');
-        return;
-    }
+function packProgramSession() {
+    if (!currentProgramData) return null;
+    const { bytesToBase64 } = GMTools.session;
+    const lines = currentProgramData.instructions;
+    const store = currentProgramData.mediaStore || [];
 
-    // Serialize instructions (just the essential fields)
-    const instructions = currentProgramData.instructions.map(instr => {
-        const serialized = {
-            opcode: instr.opcode,
-            arg1: instr.arg1,
-            arg2: instr.arg2,
-            label: instr.label,
-            stringData: instr.stringData || null
-        };
-        // Comments (0x2B) and print strings (0x3B) store text in instructionName
-        // (not in mediaStore like assets) - must preserve it
+    const packed = new Uint8Array(lines.length * 4);
+    const texts = {};
+    // The parts of a multi-part sprite sit at consecutive indices, main first. Using any
+    // of them keeps them all, so identify each by its main's index.
+    const mainIndex = (i) => i - (store[i]?.quadIndex || 0);
+    const used = new Set();
+    lines.forEach((instr, i) => {
+        packed.set([instr.label || 0, instr.arg1 || 0, instr.opcode || 0, instr.arg2 || 0], i * 4);
         if (instr.opcode === 0x2B || instr.opcode === 0x3B) {
-            serialized.instructionName = instr.instructionName;
+            texts[i] = { name: instr.instructionName };
+            if (instr.printBytes) texts[i].print = bytesToBase64(new Uint8Array(instr.printBytes));
+        } else if ([0x27, 0x28, 0x40, 0x60].includes(instr.opcode)) {   // sprite, scene, sound, song
+            used.add(mainIndex(instr.arg2));
         }
-        // Print strings also need printBytes for runtime execution
-        if (instr.opcode === 0x3B && instr.printBytes) {
-            serialized.printBytes = instr.printBytes;
-        }
-        return serialized;
     });
 
-    // Serialize mediaStore (name, type, and raw bytes)
-    const mediaStore = [];
-    if (currentProgramData.mediaStore) {
-        for (let i = 0; i < currentProgramData.mediaStore.length; i++) {
-            const entry = currentProgramData.mediaStore[i];
-            if (!entry) {
-                mediaStore.push(null);
-                continue;
-            }
-            const serialized = {
-                name: entry.name,
-                type: entry.type,
-                quadIndex: entry.quadIndex || 0
-            };
-            // Save raw file data for each type
-            if (entry.spriteFileData) {
-                serialized.spriteFileData = Array.from(entry.spriteFileData);
-            }
-            if (entry.soundFileData) {
-                serialized.soundFileData = Array.from(entry.soundFileData);
-            }
-            if (entry.songFileData) {
-                serialized.songFileData = Array.from(entry.songFileData);
-            }
-            // entry.name is always 6-char-padded (parser invariant), so the
-            // disk filename "just works" — no re-padding needed. Upper-case
-            // is still wanted in case some other code mutated the name.
-            if (entry.type === 'scene') {
-                serialized.sceneFileName = entry.name.toUpperCase() + '/PIC';
-            }
-            mediaStore.push(serialized);
-        }
-    }
+    const mediaStore = store.map((entry, i) => {
+        if (!entry || !used.has(mainIndex(i))) return null;
+        const out = { name: entry.name, type: entry.type, quadIndex: entry.quadIndex || 0 };
+        for (const key of MEDIA_BYTES_KEYS) if (entry[key]) out[key] = bytesToBase64(entry[key]);
+        return out;
+    });
 
-    const programName = document.getElementById('programName').textContent.trim();
-
-    localStorage.setItem('gm_editedProgram', JSON.stringify({
-        programName: programName,
-        instructions: instructions,
-        mediaStore: mediaStore,
-        selectedLineIndex: selectedLineIndex
-    }));
+    return {
+        programName: document.getElementById('programName').textContent.trim(),
+        instructions: bytesToBase64(packed),
+        texts,
+        mediaStore,
+        selectedLineIndex
+    };
 }
 
-// Debounced session save — called after every render so unsaved edits persist
-// across navigations. Uses GMTools.session's debouncer for consistency with the
-// other editors, even though the underlying storage key (gm_editedProgram) and
-// format predate the shared module.
-const _scheduleSessionSave = (() => {
-    let timer = null;
-    return () => {
-        if (timer) clearTimeout(timer);
-        timer = setTimeout(() => saveCurrentProgramState(), 500);
-    };
-})();
+// The reverse, into the plain shape restoreEditedProgram takes.
+function unpackProgramSession(blob) {
+    const { base64ToBytes } = GMTools.session;
+    const packed = base64ToBytes(blob.instructions);
+    const instructions = [];
+    for (let i = 0; i < packed.length / 4; i++) {
+        const [label, arg1, opcode, arg2] = packed.subarray(i * 4, i * 4 + 4);
+        const text = blob.texts[i];
+        instructions.push({ label, arg1, opcode, arg2,
+            ...(text && { instructionName: text.name }),
+            ...(text?.print !== undefined && { printBytes: Array.from(base64ToBytes(text.print)) }) });
+    }
+    const mediaStore = blob.mediaStore.map(entry => {
+        if (!entry) return null;
+        const out = { ...entry };
+        for (const key of MEDIA_BYTES_KEYS) if (entry[key]) out[key] = base64ToBytes(entry[key]);
+        return out;
+    });
+    return { ...blob, instructions, mediaStore };
+}
 
-// Load the saved edited program state
+// Save now (after an edit or a load) or 500ms after the last render.
+function saveCurrentProgramState() {
+    GMTools.session.saveFrom(SESSION_NAME, packProgramSession);
+}
+const _scheduleSessionSave = GMTools.session.debouncedSaver(SESSION_NAME, packProgramSession);
+
 function loadSavedProgram() {
-    // First try to load edited state
-    const edited = localStorage.getItem('gm_editedProgram');
+    const blob = GMTools.session.load(SESSION_NAME);
+    if (blob) {
+        try {
+            restoreEditedProgram(unpackProgramSession(blob));
+            return true;
+        } catch (e) {
+            console.error('Failed to restore the autosaved program:', e);
+        }
+    }
+    return loadLegacySavedProgram();
+}
+
+// Until 2027-01 the autosave was two JSON copies with every byte written as a decimal number:
+// gm_editedProgram (the live state) and gm_savedProgram (the file as loaded, a fallback).
+// Move them to the session slot, once.
+const LEGACY_EDITED_KEY = 'gm_editedProgram';
+const LEGACY_SAVED_KEY = 'gm_savedProgram';
+function loadLegacySavedProgram() {
+    const edited = localStorage.getItem(LEGACY_EDITED_KEY);
+    const saved = localStorage.getItem(LEGACY_SAVED_KEY);
+    let restored = false;
     if (edited) {
         try {
-            const data = JSON.parse(edited);
-            restoreEditedProgram(data);
-            // Verify the restore worked (check for valid data)
-            if (currentProgramData && currentProgramData.instructions) {
-                return true;
-            }
+            restoreEditedProgram(JSON.parse(edited));
+            restored = true;
         } catch (e) {
             console.error('Failed to restore edited program:', e);
         }
-        // If restore failed, clear corrupted data and try original
-        console.log('Clearing corrupted edited program state');
-        localStorage.removeItem('gm_editedProgram');
     }
-
-    // Fall back to original file data
-    const saved = localStorage.getItem('gm_savedProgram');
-    if (saved) {
+    if (!restored && saved) {
         try {
             const data = JSON.parse(saved);
-            const fileData = new Uint8Array(data.fileData);
-            loadProgramData(data.fileName, fileData);
-            return true;
+            loadProgramData(data.fileName, new Uint8Array(data.fileData));
+            restored = !!currentProgramData;
         } catch (e) {
             console.error('Failed to restore saved program:', e);
-            localStorage.removeItem('gm_savedProgram');
         }
     }
-    return false;
+    if (!restored) return false;
+
+    // Free the old copies first: they're several times the size of the new one, so this works
+    // even when storage is full. Put them back if it doesn't.
+    localStorage.removeItem(LEGACY_EDITED_KEY);
+    localStorage.removeItem(LEGACY_SAVED_KEY);
+    if (!GMTools.session.saveFrom(SESSION_NAME, packProgramSession)) {
+        if (edited) localStorage.setItem(LEGACY_EDITED_KEY, edited);
+        if (saved) localStorage.setItem(LEGACY_SAVED_KEY, saved);
+    }
+    return true;
 }
 
 // Restore program from edited state
@@ -4874,9 +4876,10 @@ function restoreEditedProgram(data) {
                 if (entry.songFileData) {
                     restored.songFileData = new Uint8Array(entry.songFileData);
                 }
-                if (entry.type === 'scene' && entry.sceneFileName) {
-                    // Try to load scene from disk
-                    const sceneData = gmDisk.loadFile(entry.sceneFileName);
+                if (entry.type === 'scene') {
+                    // Scenes aren't embedded; load from disk. entry.name is always 6-char-padded
+                    // (parser invariant), so the filename needs no re-padding.
+                    const sceneData = gmDisk.loadFile(entry.name.toUpperCase() + '/PIC');
                     if (sceneData) {
                         restored.scene = new gmScene(sceneData);
                     }
@@ -5110,9 +5113,7 @@ function clearProgram() {
             mediaStore: [null] // Keep null at index 0
         };
         currentFileData = null;
-        // Clear localStorage to avoid corrupted state on reload
-        localStorage.removeItem('gm_editedProgram');
-        localStorage.removeItem('gm_savedProgram');
+        GMTools.session.clear(SESSION_NAME);
         document.getElementById('programName').textContent = '\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0';
         selectedLineIndex = 0; // Cursor on first (blank) line
         selectedLines.clear();

@@ -1071,15 +1071,105 @@ const GMTools = {
     //   }));
     //   // call saveSession() after any edit; the write fires 500ms after the last call.
 
-    session: {
-        _key(name) { return 'gm_session_' + name; },
+    // Room for these is kept free: a disk is only added to the pool if RESERVE still fits
+    // beside it (see hasRoom and GMDisk.addToPool). Each editor has one slot that it
+    // overwrites, and GameMaker's formats bound what goes in it, so the total is bounded too.
+    // If a save fails anyway (storage was already full before there was a reserve, or the
+    // browser blocks it), a warning stays on screen until one succeeds.
 
+    session: {
+        PREFIX: 'gm_session_',
+
+        // Characters kept free for all editors' slots together. Worst cases, as base64: program
+        // ~50K, song ~20K, sprite (4 parts x 31 frames) ~11K, scene ~11K, sound ~6K. The rest
+        // is slack, mostly for long songs, which the music editor doesn't limit.
+        RESERVE: 128 * 1024,
+
+        _key(name) { return this.PREFIX + name; },
+
+        // Would every slot still fit if it grew to its share of RESERVE? Browsers don't
+        // report localStorage's limit, and it differs between them, so try it: write
+        // filler for the part of RESERVE not in use yet, then remove it.
+        hasRoom() {
+            let used = 0;
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                if (key.startsWith(this.PREFIX)) used += key.length + localStorage.getItem(key).length;
+            }
+            if (used >= this.RESERVE) return true;
+            const FILLER_KEY = 'gm_autosave_room_check';
+            try {
+                localStorage.setItem(FILLER_KEY, ' '.repeat(this.RESERVE - used));
+                return true;
+            } catch (e) {
+                return false;
+            } finally {
+                localStorage.removeItem(FILLER_KEY);
+            }
+        },
+
+        // Returns whether it was stored.
         save(name, blob) {
             try {
                 localStorage.setItem(this._key(name), JSON.stringify(blob));
             } catch (e) {
                 console.warn('GMTools.session.save failed:', e.message);
+                this._unsaved = { name, blob };
+                this._showWarning(GMDisk._isQuotaError(e));
+                return false;
             }
+            this._unsaved = null;
+            this._hideWarning();
+            return true;
+        },
+
+        // Save what build() returns; null means there's nothing to save.
+        saveFrom(name, build) {
+            let blob;
+            try {
+                blob = build();
+            } catch (e) {
+                console.warn('GMTools.session: build failed:', e.message);
+                this._showWarning(false);
+                return false;
+            }
+            return blob ? this.save(name, blob) : false;
+        },
+
+        // Try the last failed save again. GMDisk calls this when ejecting a disk frees space,
+        // so the work is safe without waiting for another edit.
+        _unsaved: null,
+        retry() {
+            if (this._unsaved) this.save(this._unsaved.name, this._unsaved.blob);
+        },
+
+        _warning: null,
+        _warningDismissed: false,   // until a save succeeds: every edit retries, and would reopen it
+        _showWarning(storageFull) {
+            if (this._warningDismissed) return;
+            if (!this._warning) {
+                this._warning = document.createElement('div');
+                this._warning.className = 'gm-autosave-warning';
+                this._warning.setAttribute('role', 'alert');
+                const text = document.createElement('span');
+                const close = document.createElement('button');
+                close.textContent = '×';
+                close.setAttribute('aria-label', 'dismiss');
+                close.addEventListener('click', () => {
+                    this._warningDismissed = true;
+                    this._warning.hidden = true;
+                });
+                this._warning.append(text, close);
+                document.body.appendChild(this._warning);
+            }
+            this._warning.firstChild.textContent = storageFull
+                ? 'Autosave is off: browser storage is full. Eject a disk to make room, or unsaved work is lost when this page closes.'
+                : 'Autosave isn\'t working. Save to a disk and download it, or unsaved work is lost when this page closes.';
+            this._warning.hidden = false;
+        },
+        _hideWarning() {
+            this._warningDismissed = false;
+            if (this._warning) this._warning.hidden = true;
         },
 
         load(name) {
@@ -1101,14 +1191,7 @@ const GMTools = {
             let timer = null;
             return () => {
                 if (timer) clearTimeout(timer);
-                timer = setTimeout(() => {
-                    try {
-                        const blob = build();
-                        if (blob) this.save(name, blob);
-                    } catch (e) {
-                        console.warn('GMTools.session: build failed:', e.message);
-                    }
-                }, ms);
+                timer = setTimeout(() => this.saveFrom(name, build), ms);
             };
         },
 

@@ -679,12 +679,19 @@ base64-encoded, so ~20 disks. Two rules keep that from biting:
 Covered by `tests/disk-storage.test.js`, which fills localStorage in a fresh
 browser context.
 
-**Known gap: program editor autosave.** `program-editor.html` writes
-`gm_savedProgram` and `gm_editedProgram` to localStorage with a bare
-`setItem` (search for them). With storage full those writes throw and nothing
-tells the user their work wasn't autosaved. Not yet handled: catch the quota
-error there (`GMDisk._isQuotaError`) and show it the way a full pool is shown,
-and add a case to `tests/disk-storage.test.js`.
+**Autosave always has room.** Each editor keeps unsaved work in one localStorage
+slot (`GMTools.session`, keys `gm_session_<editor>`), overwritten on each edit.
+`addToPool` accepts a disk only if `GMTools.session.RESERVE` (128K characters,
+for all slots together) still fits beside it, tested by writing filler because
+browsers don't report their limit. Anything new that writes to localStorage and can
+grow must be counted in the reserve. If an autosave fails anyway (storage full from
+before the reserve existed, or blocked), a warning stays up until one succeeds, and
+ejecting a disk retries it.
+
+**The program autosave is not a .PRG.** A half-edited program can be one that
+doesn't load back: delete `sprite 1 is SAUCER` but keep its `sprite 2 is -SAUCE`
+lines, and `parseProgramData` throws on the result. The slot holds the editor's own
+state, packed (`packProgramSession` in program-editor.html).
 
 ### Shared disk picker (`GMDiskPicker`)
 
@@ -817,7 +824,7 @@ Editor UI tests (puppeteer):
 |------|---------|
 | `editor-edit.test.js` | Editor: arg editing, copy/paste, find, multi-quad swap, save round-trip |
 | `disk-popup.test.js` | Shared disk popup: save row, overwrite, prefill, directory listing, pool migration |
-| `disk-storage.test.js` | Saved-disk storage: play.html stores nothing; a full pool opens the disk in memory and says so |
+| `disk-storage.test.js` | Browser storage: play.html stores nothing; a full pool opens the disk in memory and says so; autosave keeps its reserve, warns when it fails, and restores programs exactly |
 | `scene-preview.test.js` | Scene-maker: file menu + preview mode |
 | `sprite-preview.test.js` | Sprite-maker: file menu + preview mode |
 | `sprite-draw.test.js` | Sprite-maker: pixel drawing, tools, color slot selection |
