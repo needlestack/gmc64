@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.0 — 2026-12-31
 
 ### Added
 - The community page now shows **Brian Bagnall's GameMaker archive** alongside
@@ -15,44 +15,42 @@
   leads with the program that matched. Cards flip through a disk's programs and
   sheets on hover, or with dots on touch screens.
 
+### Changed
+- **Multi-part sprites work as they do in GameMaker**, checked against 110
+  recordings of the original. Their pieces are separate sprites that follow the
+  main one, so some games will look or play differently:
+  - "sprite 1 hit clr2/3" tests only sprite 1's own piece. To know whether any
+    piece is touching, test each one.
+  - When the main sprite is replaced, its other pieces carry on by themselves.
+  - Showing a sprite that is already showing no longer restarts its animation or
+    resets its color.
+  - A cleared sprite keeps its speed, direction and animation speed.
+- **Sprite colors 2 and 3 are shared by all sprites on screen**, as on a real
+  C64. Each sprite used to show its own, so some games had wrong colors: the
+  aliens in ALIENS, for example.
+- Playing a game no longer saves its disk, so browsing many games can't fill
+  your saved disks.
+
 ### Fixed
-- Clearing a sprite can now be undone and redone in one step, even with a custom palette.
-  Undo also brings back its file name, and the right colour rows for a hi-res sprite.
-- Each piece of a multi-part sprite now detects scene colours 2/3 on its own, as
-  in GameMaker: "sprite 2 hit clr2/3" tests sprite 2's piece, and sprite 1 tests
-  only its own. Sprite 1 used to report a hit when any piece touched, and the
-  other pieces never did. A piece replaced with another sprite (e.g. blank) no
-  longer collides as part of the whole.
-- Multi-part sprites behave as in GameMaker when a program changes, clears or replaces their
-  pieces one at a time. Checked against 110 recordings of the original. A piece now carries on by
-  itself when its main sprite is replaced, for example, and showing a sprite that is already
-  showing no longer restarts its animation or resets its color.
-- Clearing a sprite keeps its speed, direction and animation speed, as in GameMaker, so a sprite
-  put back afterwards carries on moving.
-- Sprite colors 2 and 3 are shared by all sprites on screen, as on a real C64. Each sprite used to
-  show its own, so some games had wrong colors: the aliens in ALIENS, for example.
-- A program can use only some pieces of a multi-part sprite. Deleting a piece's line in the editor
-  used to make a program that couldn't be opened again.
-- Programs with missing or damaged sprite data open, with a message naming what is missing.
-- Multi-part sprites load correctly from GameMaker programs that store print text
-  between a sprite's pieces. The text used to be read as part of the sprite.
-- Sprite maker names the pieces of a multi-part sprite as GameMaker does ("-SAUCE",
-  not "--SAUC").
+- Deleting one piece of a multi-part sprite in the editor no longer makes a
+  program that can't be opened again. A program can use any of a sprite's pieces.
+- Programs with missing or damaged sprite data open, with a message naming what
+  is missing.
+- Multi-part sprites load correctly from programs that store print text between a
+  sprite's pieces.
+- Sprite maker names the pieces of a multi-part sprite as GameMaker does
+  ("-SAUCE", not "--SAUC").
+- Clearing a sprite in the sprite maker can be undone and redone in one step,
+  file name and colors included.
 - Saving a program no longer cuts off a very long song (over about 5,000 bytes).
-- Unsaved work always has room to be autosaved, in every editor. Saved disks could
-  fill the browser's storage, and autosave then stopped without saying so. Space is
-  now kept for it, and if it ever fails, a warning says so until it works again.
-- The program editor's autosave takes a fraction of the browser storage it did.
+- Unsaved work always has room to be autosaved, in every editor. Saved disks
+  could fill the browser's storage, and autosave then stopped without saying so.
+- When saved disks are full, a new disk still opens, with a message that it won't
+  be kept. It used to fail silently, or show the previous disk's files.
 - File names keep a leading space (" Y O U/PRG"). It used to be trimmed off,
   renaming the file on its next save.
-- Disk images with a per-sector error block (175,531 or 197,376 bytes), common
-  in old transfers, now load; the error block is dropped.
-- When saved disks are full, a new disk still opens, with a message that it
-  won't be kept. It used to fail silently, or show the previous disk's files.
-
-### Changed
-- Playing a game no longer saves its disk: play.html plays from memory, so
-  browsing many games can't fill your saved disks.
+- Disk images with a per-sector error block (175,531 or 197,376 bytes), common in
+  old transfers, now load.
 
 ## 1.1.0 — 2026-10-10
 
