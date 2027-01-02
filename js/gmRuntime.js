@@ -866,17 +866,14 @@ class gmVM {
 
             case 0x11: // set [var] = [var] / 000
                 // arg1 = variable index, arg2 = divisor
-                if (arg2 !== 0) {
-                    this.setVar(arg1, Math.floor(this.getVar(arg1) / arg2) & 0xFF);
-                }
+                // Dividing by 0 gives 0, as in GameMaker
+                this.setVar(arg1, arg2 === 0 ? 0 : Math.floor(this.getVar(arg1) / arg2));
                 break;
 
             case 0x12: // set [var] = [var] / [var]
                 // arg1 = dest variable, arg2 = divisor variable
                 const divisor = this.getVar(arg2);
-                if (divisor !== 0) {
-                    this.setVar(arg1, Math.floor(this.getVar(arg1) / divisor) & 0xFF);
-                }
+                this.setVar(arg1, divisor === 0 ? 0 : Math.floor(this.getVar(arg1) / divisor));
                 break;
 
             // === SOUND OPCODES ===
@@ -1289,9 +1286,9 @@ class gmVM {
                 break;
 
             case 0x1E: // add [a] to score1
-                // arg1 = variable index containing value to add
-                this.score[0] = Math.min(999999, this.score[0] + this.getVar(arg1));
-                this.updateScoreDisplay(0);
+                // arg1 = variable index containing value to add, arg2 = score index (0 or 1)
+                this.score[arg2] = Math.min(999999, this.score[arg2] + this.getVar(arg1));
+                this.updateScoreDisplay(arg2);
                 break;
 
             case 0x42: // score1 color = XX on XX
@@ -1313,11 +1310,11 @@ class gmVM {
                 break;
 
             case 0x45: // add 0000 to score[a]
-                // arg1 = variable index for score selection, arg2 = value to add
+                // arg1 = value to add (multiplied by 10), arg2 = variable index for score selection
                 // Score mapping: odd values → score1 (index 0), even values → score2 (index 1)
                 {
-                    const scoreIdx = (this.getVar(arg1) % 2 === 1) ? 0 : 1;
-                    this.score[scoreIdx] = Math.min(999999, this.score[scoreIdx] + (arg2 * 10));
+                    const scoreIdx = (this.getVar(arg2) % 2 === 1) ? 0 : 1;
+                    this.score[scoreIdx] = Math.min(999999, this.score[scoreIdx] + (arg1 * 10));
                     this.updateScoreDisplay(scoreIdx);
                 }
                 break;
@@ -1337,15 +1334,16 @@ class gmVM {
                 break;
 
             case 0x48: // clear score1
-                this.score[0] = 0;
-                this.updateScoreDisplay(0);
+                // arg2 = score index (0 or 1)
+                this.score[arg2] = 0;
+                this.updateScoreDisplay(arg2);
                 break;
 
             case 0x49: // clear score[a]
-                // arg1 = variable index for score selection
+                // arg2 = variable index for score selection
                 // Score mapping: odd values → score1 (index 0), even values → score2 (index 1)
                 {
-                    const scoreIdx = (this.getVar(arg1) % 2 === 1) ? 0 : 1;
+                    const scoreIdx = (this.getVar(arg2) % 2 === 1) ? 0 : 1;
                     this.score[scoreIdx] = 0;
                     this.updateScoreDisplay(scoreIdx);
                 }
@@ -1439,6 +1437,7 @@ class gmVM {
                         const y = this.printRow * 8;
                         charset.drawStringToScene(targetScene, valueStr, x, y, this.printFgColor, this.printBgColor);
                     }
+                    this.printCol += 3;   // the next print carries on after it, as in GameMaker
                 }
                 break;
 

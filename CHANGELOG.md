@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+Checked against the original GameMaker:
+- "clear score2" and "add [a] to score2" changed score 1. Now they change score 2.
+- "clear score[a]" and "clear score2" lines from original GameMaker programs are
+  read correctly, and ones written here work in GameMaker. Programs saved
+  by earlier versions are corrected when opened.
+- "add 0000 to score[a]" mixed up the amount and the variable.
+- "print value of [a]" moves the print position past the number, so whatever is
+  printed next follows it instead of covering it.
+- Dividing by zero gives 0, instead of leaving the variable as it was.
+
 ## 1.2.0 — 2026-12-31
 
 ### Added

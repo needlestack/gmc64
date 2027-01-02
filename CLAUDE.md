@@ -654,7 +654,7 @@ Format / runtime tests (node, no browser):
 | `gmMusic.test.js` | Music parsing, note data |
 | `multipart-gamemaker.test.js` | Multi-part sprites against 110 recordings of real GameMaker. Its golden file is a measurement: never regenerate it from gmc64. Also checks the shared sprite colors, measured the same way |
 | `gmParser.test.js` | PRG parsing, serialization round-trip, mediaStore shape |
-| `gmRuntime.test.js` | VM execution, input simulation, frame goldens, collision |
+| `gmRuntime.test.js` | VM execution, input simulation, frame goldens, collision; scores, print value and division as measured on GameMaker |
 | `standalone-bundle.test.js` | Asserts `js/standalone-source.js` is in sync with `play.html` + the runtime JS it inlines |
 | `browser-load.test.js` | Loads each HTML page headlessly and asserts no script errors |
 | `export-to-new-disk.test.js` | Export Game Assets to New Disk: a standalone extracts to the same files as its source program, assets re-save unchanged, missing/duplicate handling, and the editor button (new disk inserted, original untouched) |

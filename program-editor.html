@@ -4827,6 +4827,7 @@ function restoreEditedProgram(data) {
     }
 
     const missingSprites = unsetMissingSprites(data.instructions, mediaStore);
+    moveClearScoreArgs(data.instructions);
 
     // Rebuild instructions with instructionName
     const instructions = data.instructions.map(instr => {

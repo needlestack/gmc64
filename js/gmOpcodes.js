@@ -287,13 +287,13 @@ const gmOpcodes = {
     },
     0x48: {
         name: 'clear score1',
-        template: 'clear score{score:1}',
-        args: ['score']
+        template: 'clear score{score:2}',
+        args: ['unused', 'score']
     },
     0x49: {
         name: 'clear score[a]',
-        template: 'clear score[{var:1}]',
-        args: ['var']
+        template: 'clear score[{var:2}]',
+        args: ['unused', 'var']
     },
     0x42: {
         name: 'score1 color= 0 on 0',

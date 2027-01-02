@@ -499,6 +499,68 @@ describe('gmRuntime - variable operations', () => {
     });
 });
 
+// What each line should do was measured by running it on GameMaker 1.0 itself.
+describe('gmRuntime - scores, print value and division, as in GameMaker', () => {
+    const [A, B, C] = [1, 2, 3];     // variables a, b, c
+    const line = (opcode, arg1 = 0, arg2 = 0) => ({ label: 0, opcode, arg1, arg2, instructionName: '' });
+    const set = (variable, value) => line(0x07, variable, value);
+
+    // Saves the lines to a .PRG, opens it and runs it to the end
+    const open = (lines) => parseProgramData(globalThis.serializeProgram({ instructions: [...lines, line(0x00)], mediaStore: [null] }));
+    function run(lines) {
+        const vm = new gmVM(new MockScreen(), { skipPauseInstructions: true });
+        vm.loadProgram(buildAST(open(lines)));
+        vm.running = true;
+        for (let i = 0; vm.running; i++) {
+            if (i > 1000) throw new Error('never ended');
+            vm.step();
+        }
+        return vm;
+    }
+    const twoScores = [line(0x44, 1, 0), line(0x44, 2, 1)];    // 10 and 20
+
+    test('add and clear work on the score they name', () => {
+        expect(run(twoScores).score).toEqual([10, 20]);
+        expect(run([...twoScores, set(A, 7), line(0x1E, A, 1)]).score).toEqual([10, 27]);
+        expect(run([...twoScores, set(A, 7), line(0x1E, A, 0)]).score).toEqual([17, 20]);
+        expect(run([...twoScores, line(0x48, 0, 1)]).score).toEqual([10, 0]);
+        expect(run([...twoScores, line(0x48, 0, 0)]).score).toEqual([0, 20]);
+    });
+
+    test('score[a]: odd is score 1, even score 2', () => {
+        const setup = [set(A, 1), set(B, 2)];
+        expect(run([...setup, line(0x45, 3, A), line(0x45, 4, B)]).score).toEqual([30, 40]);
+        expect(run([...setup, ...twoScores, line(0x49, 0, B)]).score).toEqual([10, 0]);
+        expect(run([...setup, ...twoScores, line(0x49, 0, A)]).score).toEqual([0, 20]);
+    });
+
+    test('clear score lines read as in GameMaker', () => {
+        const names = open([line(0x48, 0, 0), line(0x48, 0, 1), line(0x49, 0, C)]).instructions.map(i => i.instructionName);
+        expect(names.slice(0, 3)).toEqual(['clear score1', 'clear score2', 'clear score[c]']);
+    });
+
+    test('clear score lines from gmc64 up to 1.2.0, saved with the argument in the wrong place, still work', () => {
+        const old = open([line(0x48, 1, 0), line(0x49, B, 0)]).instructions;
+        expect(old.slice(0, 2).map(({ arg1, arg2, instructionName }) => [arg1, arg2, instructionName]))
+            .toEqual([[0, 1, 'clear score2'], [0, B, 'clear score[b]']]);
+    });
+
+    test('print value moves the cursor past the number', () => {
+        const print = [line(0x39, 2, 2), line(0x3D, 0, A), line(0x3C, 0, B), line(0x3D, 0, A)];
+        const vm = run([set(A, 7), set(B, 1), ...print]);      // 007A007
+        expect(vm.printCol).toBe(9);
+        const expected = new globalThis.gmScene();
+        globalThis.charset.drawStringToScene(expected, '007A007', 16, 16, 1, 0);
+        expect(vm.scenes[0].pixelBuffer).toEqual(expected.pixelBuffer);
+    });
+
+    test('dividing by 0 gives 0', () => {
+        const a = (lines) => run([set(A, 77), ...lines]).getVar(A);
+        expect([a([line(0x11, A, 0)]), a([set(B, 0), line(0x12, A, B)])]).toEqual([0, 0]);
+        expect([a([line(0x11, A, 7)]), a([set(B, 10), line(0x12, A, B)])]).toEqual([11, 7]);
+    });
+});
+
 describe('gmRuntime - collision detection', () => {
     let disk;
 

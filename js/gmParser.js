@@ -140,6 +140,16 @@ function unsetMissingSprites(instructions, mediaStore) {
     return slots;
 }
 
+// "clear score1" and "clear score[a]" keep the score, or the variable, in arg2, and GameMaker leaves
+// arg1 at 0. gmc64 up to 1.2.0 wrote it to arg1 instead. Moves it, in programs saved that way.
+function moveClearScoreArgs(instructions) {
+    for (const instr of instructions) {
+        if ((instr.opcode !== 0x48 && instr.opcode !== 0x49) || instr.arg1 === 0) continue;
+        instr.arg2 = instr.arg1;
+        instr.arg1 = 0;
+    }
+}
+
 // Parse program from file data
 // Returns: { instructions, labelMap, mediaStore, dataTables, missingScenes, missingSprites }
 // - instructions: Array of instruction objects with opcode, args, and formatted names
@@ -416,6 +426,7 @@ function parseProgramData(fileData) {
     }
 
     const missingSprites = unsetMissingSprites(instructions, mediaStore);
+    moveClearScoreArgs(instructions);
 
     // Update instruction names now that we have mediaStore
     // Re-format instructions that need mediaStore for name resolution
@@ -1401,5 +1412,6 @@ if (typeof globalThis !== 'undefined') {
     globalThis.spriteAsset = spriteAsset;
     globalThis.partsOfSprite = partsOfSprite;
     globalThis.unsetMissingSprites = unsetMissingSprites;
+    globalThis.moveClearScoreArgs = moveClearScoreArgs;
 }
 
