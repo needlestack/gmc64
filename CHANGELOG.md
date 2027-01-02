@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.1 — 2027-01-01
 
 ### Fixed
 Checked against the original GameMaker:
@@ -12,6 +12,11 @@ Checked against the original GameMaker:
 - "print value of [a]" moves the print position past the number, so whatever is
   printed next follows it instead of covering it.
 - Dividing by zero gives 0, instead of leaving the variable as it was.
+- Text and scores that reach the right edge go on in the next row instead of
+  being cut off, and from the bottom row they go on at the top.
+- Scores copy a bug in GameMaker, so that its games score the same: "add [a] to
+  score1" adds 100 too little if [a] is 128 or more, and "add 1280 to score1" or
+  more adds 1000 too little.
 
 ## 1.2.0 — 2026-12-31
 

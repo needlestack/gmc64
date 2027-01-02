@@ -1287,8 +1287,7 @@ class gmVM {
 
             case 0x1E: // add [a] to score1
                 // arg1 = variable index containing value to add, arg2 = score index (0 or 1)
-                this.score[arg2] = Math.min(999999, this.score[arg2] + this.getVar(arg1));
-                this.updateScoreDisplay(arg2);
+                this.addToScore(arg2, this.getVar(arg1), 1);
                 break;
 
             case 0x42: // score1 color = XX on XX
@@ -1305,8 +1304,7 @@ class gmVM {
 
             case 0x44: // add 0000 to score1
                 // arg1 = value to add (multiplied by 10), arg2 = score index (0 or 1)
-                this.score[arg2] = Math.min(999999, this.score[arg2] + (arg1 * 10));
-                this.updateScoreDisplay(arg2);
+                this.addToScore(arg2, arg1, 10);
                 break;
 
             case 0x45: // add 0000 to score[a]
@@ -1314,8 +1312,7 @@ class gmVM {
                 // Score mapping: odd values → score1 (index 0), even values → score2 (index 1)
                 {
                     const scoreIdx = (this.getVar(arg2) % 2 === 1) ? 0 : 1;
-                    this.score[scoreIdx] = Math.min(999999, this.score[scoreIdx] + (arg1 * 10));
-                    this.updateScoreDisplay(scoreIdx);
+                    this.addToScore(scoreIdx, arg1, 10);
                 }
                 break;
 
@@ -1354,8 +1351,7 @@ class gmVM {
                 // Score mapping: odd values → score1 (index 0), even values → score2 (index 1)
                 {
                     const scoreIdx = (this.getVar(arg2) % 2 === 1) ? 0 : 1;
-                    this.score[scoreIdx] = Math.min(999999, this.score[scoreIdx] + this.getVar(arg1));
-                    this.updateScoreDisplay(scoreIdx);
+                    this.addToScore(scoreIdx, this.getVar(arg1), 1);
                 }
                 break;
 
@@ -1395,14 +1391,11 @@ class gmVM {
                 if (instr.printBytes && charset.loaded) {
                     const targetScenes = this.getPrintTargetScenes();
                     for (const targetScene of targetScenes) {
-                        // Convert character row/col to GM pixel coordinates (8x8 per char)
-                        const x = this.printCol * 8;
-                        const y = this.printRow * 8;
                         // Draw using palette indices directly (0-3)
-                        charset.drawBytesToScene(targetScene, instr.printBytes, x, y, this.printFgColor, this.printBgColor);
+                        charset.drawBytesToScene(targetScene, instr.printBytes, this.printRow, this.printCol, this.printFgColor, this.printBgColor);
                     }
-                    // Advance to next row after printing (GM behavior)
-                    this.printRow++;
+                    // The next print goes one row down, in the same column (GM behavior)
+                    this.advancePrint(20);
                 } else if (!charset.loaded) {
                 }
                 break;
@@ -1420,7 +1413,7 @@ class gmVM {
                         charset.drawCharToScene(targetScene, gmIndex, x, y, this.printFgColor, this.printBgColor);
                     }
                     // Advance column for next character
-                    this.printCol++;
+                    this.advancePrint(1);
                 }
                 break;
 
@@ -1433,11 +1426,9 @@ class gmVM {
                     const value = this.getVar(arg2);
                     const valueStr = value.toString().padStart(3, '0');
                     for (const targetScene of targetScenes) {
-                        const x = this.printCol * 8;
-                        const y = this.printRow * 8;
-                        charset.drawStringToScene(targetScene, valueStr, x, y, this.printFgColor, this.printBgColor);
+                        charset.drawStringToScene(targetScene, valueStr, this.printRow, this.printCol, this.printFgColor, this.printBgColor);
                     }
-                    this.printCol += 3;   // the next print carries on after it, as in GameMaker
+                    this.advancePrint(3);   // the next print carries on after it, as in GameMaker
                 }
                 break;
 
@@ -1807,11 +1798,9 @@ class gmVM {
         }
 
         const scoreStr = this.score[scoreIdx].toString().padStart(6, '0');
-        const x = this.scoreCol[scoreIdx] * 8;
-        const y = this.scoreRow[scoreIdx] * 8;
 
         // Draw directly to scene's pixel buffer using palette indices (0-3)
-        charset.drawStringToScene(scene, scoreStr, x, y, this.scoreFgColor[scoreIdx], this.scoreBgColor[scoreIdx]);
+        charset.drawStringToScene(scene, scoreStr, this.scoreRow[scoreIdx], this.scoreCol[scoreIdx], this.scoreFgColor[scoreIdx], this.scoreBgColor[scoreIdx]);
     }
 
     /**
@@ -1819,6 +1808,24 @@ class gmVM {
      * Called whenever a score value changes.
      * @param {number} scoreIdx - Which score changed (0 or 1)
      */
+    // Moves the print position on by count characters, past the edges as text does
+    advancePrint(count) {
+        const place = gmCharset.placeAfter(this.printRow, this.printCol, count);
+        this.printRow = place.row;
+        this.printCol = place.column;
+    }
+
+    // Adds amount (0-255) x times to a score.
+    //
+    // GameMaker has a bug, copied here so that its games score the same: an amount of 128 or more
+    // counts as 100 less. "add 1280 to score1" (128 x 10) adds 280. Measured for every amount; it
+    // looks as if GameMaker tests for "100 or more" with a signed comparison.
+    addToScore(scoreIdx, amount, times) {
+        const added = amount >= 128 ? amount - 100 : amount;
+        this.score[scoreIdx] = Math.min(999999, this.score[scoreIdx] + added * times);
+        this.updateScoreDisplay(scoreIdx);
+    }
+
     updateScoreDisplay(scoreIdx) {
         // Add/clear makes score visible and renders it
         this.scoreVisible[scoreIdx] = true;

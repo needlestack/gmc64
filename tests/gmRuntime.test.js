@@ -550,8 +550,57 @@ describe('gmRuntime - scores, print value and division, as in GameMaker', () => 
         const vm = run([set(A, 7), set(B, 1), ...print]);      // 007A007
         expect(vm.printCol).toBe(9);
         const expected = new globalThis.gmScene();
-        globalThis.charset.drawStringToScene(expected, '007A007', 16, 16, 1, 0);
+        globalThis.charset.drawStringToScene(expected, '007A007', 2, 2, 1, 0);
         expect(vm.scenes[0].pixelBuffer).toEqual(expected.pixelBuffer);
+    });
+
+    // What's on scene 1, read back from its pixels: 25 rows of 20 characters, a space where nothing is.
+    // The letter O reads as 0: they look the same in this font.
+    function screen(vm) {
+        const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+        const pixels = (scene, row, column) => Array.from({ length: 64 }, (_, i) => scene.getPixel(column * 8 + i % 8, row * 8 + (i >> 3))).join('');
+        const known = new Map([...letters].map(letter => {
+            const scene = new globalThis.gmScene();
+            globalThis.charset.drawStringToScene(scene, letter, 0, 0, 1, 0);
+            return [pixels(scene, 0, 0), letter];
+        }));
+        return Array.from({ length: 25 }, (_, row) =>
+            Array.from({ length: 20 }, (_, column) => known.get(pixels(vm.scenes[0], row, column)) ?? ' ').join(''));
+    }
+    const at = (row, column) => line(0x39, row, column);
+    const text = (string) => ({ ...line(0x3B), printBytes: [...string.padEnd(20, '_')].map(c => c === '_' ? 0x3B : c.charCodeAt(0) - 64) });
+    const X = 24;      // character number
+
+    test('text past the right edge goes on in the next row', () => {
+        const rows = screen(run([set(A, X), set(B, 123),
+            at(2, 17), text('ABCDEF'), text('GHIJKL'),                       // each print starts one row down
+            at(7, 18), ...Array(5).fill(line(0x3C, 0, A)), text('QR'),       // print character, then text after it
+            at(12, 18), line(0x3D, 0, B), line(0x3C, 0, A),                  // print value
+            line(0x46, 15, 17), line(0x44, 12, 0)]));                        // score
+        expect([2, 3, 4].map(r => rows[r])).toEqual(['                 ABC', 'DEF              GHI', 'JKL                 ']);
+        expect([7, 8].map(r => rows[r])).toEqual(['                  XX', 'XXXQR               ']);
+        expect([12, 13].map(r => rows[r])).toEqual(['                  12', '3X                  ']);
+        expect([15, 16].map(r => rows[r])).toEqual(['                 000', '120                 ']);
+    });
+
+    test('text past the bottom row goes on in the top one', () => {
+        const rows = screen(run([at(23, 17), text('ABCDEF'), text('GHIJKL'), text('MNPQR')]));
+        expect([23, 24, 0, 1].map(r => rows[r])).toEqual(
+            ['                 ABC', 'DEF              GHI', 'JKL              MNP', 'QR                  ']);
+        const score = screen(run([line(0x46, 24, 17), line(0x44, 12, 0)]));
+        expect([score[24], score[0]]).toEqual(['                 000', '120                 ']);
+    });
+
+    // A bug in GameMaker, kept on purpose: see addToScore
+    test('adding 128 or more to a score adds 100 too little', () => {
+        const added = (n) => run([set(A, n), set(B, 1), set(C, 2),
+            line(0x1E, A, 0), line(0x44, n, 1)]).score;
+        expect([99, 100, 101, 127, 128, 150, 199, 200, 255].map(added)).toEqual(
+            [[99, 990], [100, 1000], [101, 1010], [127, 1270], [28, 280], [50, 500], [99, 990], [100, 1000], [155, 1550]]);
+        // the same through score[a]
+        expect(run([set(A, 255), set(B, 1), set(C, 2), line(0x58, A, B), line(0x45, 255, C)]).score).toEqual([155, 1550]);
+        // every amount, one after another, as GameMaker added them up
+        expect(run(Array.from({ length: 256 }, (_, n) => [set(A, n), line(0x1E, A, 0)]).flat()).score[0]).toBe(19840);
     });
 
     test('dividing by 0 gives 0', () => {

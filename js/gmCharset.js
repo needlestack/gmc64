@@ -22,8 +22,8 @@
  * Usage:
  *   const charset = new gmCharset();
  *   charset.drawCharToScene(scene, 1, x, y, fgColor, bgColor);    // Draw 'A' by GM index
- *   charset.drawBytesToScene(scene, rawBytes, x, y, fg, bg);      // Draw from raw GM data
- *   charset.drawStringToScene(scene, "HELLO", x, y, fg, bg);      // Draw JS string (for scores)
+ *   charset.drawBytesToScene(scene, rawBytes, row, column, fg, bg);  // Draw from raw GM data
+ *   charset.drawStringToScene(scene, "HELLO", row, column, fg, bg);  // Draw JS string (for scores)
  */
 
 class gmCharset {
@@ -159,7 +159,23 @@ class gmCharset {
     }
 
     /**
-     * Draw raw GM bytes to a gmScene instance
+     * The place on the screen (20 columns, 25 rows) that is count characters after row, column.
+     * As in GameMaker, text that reaches the right edge goes on in the next row, and after the
+     * bottom row comes the top one.
+     */
+    static placeAfter(row, column, count) {
+        const at = (row * 20 + column + count) % (20 * 25);
+        return { row: Math.floor(at / 20), column: at % 20 };
+    }
+
+    // Draws the character that is count places after row, column
+    _drawCharAfter(scene, gmIndex, row, column, count, fgColorIndex, bgColorIndex) {
+        const place = gmCharset.placeAfter(row, column, count);
+        this.drawCharToScene(scene, gmIndex, place.column * this.charWidth, place.row * this.charHeight, fgColorIndex, bgColorIndex);
+    }
+
+    /**
+     * Draw raw GM bytes to a gmScene instance, from a row (0-24) and column (0-19)
      * Each byte is a GM character index (0-63)
      *
      * PRINT STRING PADDING (0x3B / 59):
@@ -169,19 +185,19 @@ class gmCharset {
      * we skip 0x3B bytes entirely - nothing is drawn, making the padding invisible.
      * This is how GM achieves variable-length print output from fixed-size storage.
      */
-    drawBytesToScene(scene, bytes, x, y, fgColorIndex, bgColorIndex) {
+    drawBytesToScene(scene, bytes, row, column, fgColorIndex, bgColorIndex) {
         for (let i = 0; i < bytes.length; i++) {
             // 0x3B = padding byte, skip (see comment above)
             if (bytes[i] === 0x3B) continue;
-            this.drawCharToScene(scene, bytes[i], x + (i * this.charWidth), y, fgColorIndex, bgColorIndex);
+            this._drawCharAfter(scene, bytes[i], row, column, i, fgColorIndex, bgColorIndex);
         }
     }
 
     /**
-     * Draw a JavaScript string to a gmScene instance
+     * Draw a JavaScript string to a gmScene instance, from a row (0-24) and column (0-19)
      * Converts ASCII to GM indices automatically
      */
-    drawStringToScene(scene, text, x, y, fgColorIndex, bgColorIndex) {
+    drawStringToScene(scene, text, row, column, fgColorIndex, bgColorIndex) {
         for (let i = 0; i < text.length; i++) {
             const ascii = text.charCodeAt(i);
             let gmIndex;
@@ -190,7 +206,7 @@ class gmCharset {
             else if (ascii >= 0x61 && ascii <= 0x7A) gmIndex = ascii - 0x60;  // a-z -> 1-26
             else if (ascii >= 0x30 && ascii <= 0x39) gmIndex = ascii - 0x30 + 48;  // 0-9 -> 48-57
             else continue;  // skip unknown chars
-            this.drawCharToScene(scene, gmIndex, x + (i * this.charWidth), y, fgColorIndex, bgColorIndex);
+            this._drawCharAfter(scene, gmIndex, row, column, i, fgColorIndex, bgColorIndex);
         }
     }
 }
